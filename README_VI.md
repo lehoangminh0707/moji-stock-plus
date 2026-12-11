@@ -23,6 +23,13 @@ Bản này giữ nguyên board driver, LCD GC9A01, audio ES8311, GPIO, partition
 
 Mặc định chọn model **`wn9_alexa`** – câu đánh thức **“Alexa”**, tương thích ESP32-S3 theo danh sách WakeNet được cung cấp cho dự án. Đây là model ESP-SR, không phải MicroWakeWord.
 
+### Thời gian chờ sau khi gọi Alexa
+
+- Ở chế độ AutoStop mặc định của Moji, sau khi nghe câu đánh thức, thiết bị chờ tối đa **30 giây để người dùng bắt đầu nói**.
+- Nếu không phát hiện giọng nói trong thời gian này, firmware đóng audio channel và trở về IDLE; WakeNet tiếp tục chờ câu đánh thức tiếp theo.
+- Khi VAD đã phát hiện người dùng bắt đầu nói, bộ đếm 30 giây được vô hiệu hóa cho lượt đó. Server vẫn được phép xử lý ASR/LLM/TTS bình thường; không cắt câu trả lời đang phát.
+- Timeout này không thay đổi timeout 120 giây dùng để kiểm tra tình trạng audio channel của protocol; cũng không áp dụng cho listening mode ManualStop/Realtime.
+
 ### MCP tools được bổ sung
 
 | Tool | Tham số | Chức năng |
