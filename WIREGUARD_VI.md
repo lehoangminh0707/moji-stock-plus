@@ -15,6 +15,40 @@
 - Keepalive mặc định 25 giây; retry endpoint/connection mỗi 5 giây; kiểm tra peer handshake mỗi 5 giây.
 - Private key và preshared key không được ghi log, nhưng được lưu trong NVS để giữ cấu hình qua reboot.
 
+## Cấu hình từ Wi-Fi Setup / captive portal
+
+Patcher bổ sung một nhóm `WireGuard VPN` vào trang Advanced Settings của captive portal Wi-Fi hiện có. Không tạo web server hoặc cổng HTTP riêng.
+
+### Hai chế độ quản lý Private Key
+
+1. **Tự sinh trên Moji (mặc định):** lần đầu mở nhóm WireGuard, Moji dùng libsodium/Curve25519 tạo cặp khóa. Private Key được lưu trong NVS; Public Key được hiển thị bằng trường Copy để sao chép sang Server. Các lần mở Portal sau đó dùng lại cặp khóa đã lưu.
+2. **Nhập thủ công:** chọn chế độ Manual và nhập Private Key Base64 44 ký tự. Moji giải mã khóa 32 byte và tính Public Key tương ứng. Khi tải lại Portal, ô Private Key luôn để trống; firmware không trả khóa đã lưu về trình duyệt. Có thể để trống ô này để giữ khóa Manual hiện có.
+
+Khi chuyển từ Manual sang Generated, firmware tạo cặp khóa mới; khi chuyển từ Generated sang Manual, cần nhập Private Key mới (trừ khi đã có khóa Manual được lưu). Sau khi thay đổi chế độ hoặc Private Key, tải lại trang để hiển thị Public Key mới. Khi thay đổi Public Key, cần cập nhật lại Peer trên WireGuard Server.
+
+### Quy trình thiết lập
+
+1. Kết nối điện thoại/máy tính vào Wi-Fi Setup AP của Moji và mở captive portal.
+2. Trong Advanced Settings, mở **WireGuard VPN**.
+3. Chọn **Tự sinh khóa trên Moji** (khuyến nghị) hoặc **Nhập Private Key thủ công**.
+4. Copy **Moji Public Key** và thêm vào Server như một Peer. Ví dụ trên server:
+   ```ini
+   [Peer]
+   PublicKey = <MOJI_PUBLIC_KEY>
+   AllowedIPs = 10.44.0.20/32
+   ```
+5. Trên Portal Moji, nhập VPN Address, Tunnel Netmask, Server Endpoint, UDP Port, **Server Public Key**, Allowed IP/Netmask và PSK nếu server sử dụng.
+6. Save cấu hình. Chỉ bật **Enable WireGuard VPN** sau khi đã thêm Peer tương ứng trên Server.
+
+**Không nhập Server Private Key vào Moji.** Trên Moji chỉ nhập Server Public Key. Private Key của Moji không được gửi về Portal sau khi lưu. Ô PSK cũng không được nạp lại giá trị đã lưu; bật "Xóa PSK đang lưu" để loại bỏ PSK cũ.
+
+### Cách lưu cấu hình Portal
+
+- Nhóm WireGuard cho phép lưu keypair/draft ngay cả khi chưa điền endpoint và subnet, miễn là VPN đang tắt.
+- Chỉ khi bật VPN, firmware mới yêu cầu các trường cấu hình bắt buộc và chạy kiểm tra subnet/key như MCP configure.
+- Auto mode giữ nguyên cùng keypair qua reboot; chỉ sinh key mới khi người dùng chuyển từ Manual sang Generated.
+- VPN mặc định OFF. Mở Portal hoặc sinh key không tự bật đường hầm.
+
 ## Lưu ý định tuyến quan trọng
 
 ESP WireGuard/lwIP trên ESP32 không cung cấp bảng static route tùy ý như Linux. Route outbound được suy ra từ \`address/netmask\` của WireGuard interface. \`allowed_ip/allowed_netmask\` là danh sách IP được phép qua peer, không tự tạo route cho mọi subnet.
