@@ -527,7 +527,9 @@ public:
                 localtime_r(&now, &local);
                 const int now_min = local.tm_hour * 60 + local.tm_min;
                 const int target_min = hh * 60 + mm;
-                if (target_min == now_min) {
+                // A clock reminder created after its target time starts tomorrow,
+                // rather than firing immediately because today's minute has passed.
+                if (target_min <= now_min) {
                     rem.last_fired_ymd = (local.tm_year + 1900) * 10000 +
                                          (local.tm_mon + 1) * 100 + local.tm_mday;
                 }
@@ -710,6 +712,12 @@ public:
         s.mode_label = active_pattern_.IsTwoPhase()
                            ? "Thở 2 thì"
                            : (active_pattern_.IsFourPhase() ? "Thở 4 thì" : "Thở tùy chỉnh");
+        if (active_pattern_name_.find("Nadi Shodhana") != std::string::npos ||
+            active_pattern_name_.find("Ujjayi") != std::string::npos ||
+            active_pattern_name_.find("Bhramari") != std::string::npos ||
+            active_pattern_name_.find("Dirga") != std::string::npos) {
+            s.mode_label = "Yoga · Pranayama";
+        }
         s.pattern_name = active_pattern_name_;
         s.ratio_text = FormatRatio(active_pattern_);
         const bool nadi = active_pattern_name_.find("Nadi Shodhana") != std::string::npos;
