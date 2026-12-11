@@ -12,16 +12,26 @@ Overlay features:
 - Weather page populated by MCP input (no direct weather HTTP client).
 - Assistant page and page manager.
 - MCP set_page, next_page, set_auto_rotate, set_weather, set_emotion.
+- Pomodoro engine: 25-minute Focus, 5-minute short break, 15-minute long break after 4 completed Focus sessions; manual phase confirmation; pause/resume/status; optional task label.
+- Pomodoro overlay on the Moji LCD with remaining time, phase progress and completed-session count.
+- Breathing Coach is suggested during Pomodoro breaks, never auto-started.
+- Pomodoro uses esp_timer monotonic time and the existing Application notification/sound wrapper; no direct codec or AudioService changes.
+- Pomodoro mode pauses the legacy Smart Break countdown while Reminder Scheduler retains personal and wellness reminders.
+- MCP self.pomodoro.control: start, pause, resume, confirm, stop, reset, status.
+- Alexa AutoStop no-speech timeout: close the listening channel after 30 seconds if no user voice activity is detected; once speech begins, ASR/LLM/TTS can complete without this timeout. ManualStop/Realtime modes are unchanged.
 - Preserve upstream status/connectivity/chat overlays above dashboard.
 - Dashboard is shown in Standby and suspended while device is listening/speaking or displaying non-neutral emotion/chat content.
 - Keep upstream audio, codec, GPIO, network, partition and OTA drivers unchanged.
 
 Validation:
-- Python patcher syntax: PASS.
+- Python patcher syntax: previously checked before the latest 30-second timeout patch; re-run py_compile/build on the current PR head.
 - Shell script syntax: PASS.
 - Compose YAML parse: PASS.
 - Synthetic source fixture patch + idempotence: PASS.
-- Synthetic C++ syntax check against mocked LVGL/MCP interfaces: PASS (not an ESP-IDF compile).
-- ESP-IDF C++ firmware compile: NOT RUN.
-- Docker image/build: NOT RUN (Docker CLI unavailable in creation environment).
-- Flash/device hardware test: NOT RUN.
+- Synthetic C++ syntax check against mocked LVGL/MCP interfaces: PASS for the existing overlay baseline (not an ESP-IDF compile).
+- New Pomodoro header and Wellness C++ headers: lexical delimiter scan PASS; this does not prove compiler/API compatibility.
+- Python patcher: lexical delimiter scan PASS; Python py_compile and fixture execution are still required in the Docker environment.
+- Earlier ESP-IDF/Docker build output was reported successful for commit 36d61db; the latest UI and 30-second listening-timeout changes have not yet been rebuilt.
+- Latest ESP-IDF C++ firmware compile: PENDING.
+- Latest Docker image/build: PENDING.
+- Alexa 30-second timeout runtime test and flash/device hardware test: PENDING.

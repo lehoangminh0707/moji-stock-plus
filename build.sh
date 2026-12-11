@@ -124,7 +124,7 @@ Build name: $BUILD_NAME
 Language: $LANGUAGE
 Wake Word: $WAKE_WORD
 Display pages: Analog (default), Digital, Lunar, Weather, Emotion Full
-MCP tools: self.display.set_page, self.display.next_page, self.display.set_auto_rotate, self.display.set_weather, self.display.set_emotion, self.weather.set_city, self.weather.refresh, self.music.play_song, self.music.stop, self.radio.play, self.radio.stop, self.radio.list_stations, self.wellness.set_break, self.wellness.breathing, self.wellness.set_daily, self.reminder.manage
+MCP tools: self.display.set_page, self.display.next_page, self.display.set_auto_rotate, self.display.set_weather, self.display.set_emotion, self.weather.set_city, self.weather.refresh, self.music.play_song, self.music.stop, self.radio.play, self.radio.stop, self.radio.list_stations, self.wellness.set_break, self.wellness.breathing, self.wellness.set_daily, self.reminder.manage, self.pomodoro.control
 DETAILS
 
 if ! find "$OUTPUT_DIR/firmware" -maxdepth 1 -type f \( -name '*.bin' -o -name '*.zip' \) | grep -q .; then

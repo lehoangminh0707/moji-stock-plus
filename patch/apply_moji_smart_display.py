@@ -217,6 +217,12 @@ private:
     lv_obj_t* breath_cycle_label_ = nullptr;
     lv_obj_t* breath_hint_label_ = nullptr;
     lv_obj_t* breath_stop_label_ = nullptr;
+    lv_obj_t* pomodoro_overlay_ = nullptr;
+    lv_obj_t* pomodoro_arc_ = nullptr;
+    lv_obj_t* pomodoro_phase_label_ = nullptr;
+    lv_obj_t* pomodoro_time_label_ = nullptr;
+    lv_obj_t* pomodoro_meta_label_ = nullptr;
+    lv_obj_t* pomodoro_hint_label_ = nullptr;
     bool chat_has_content_ = false;
     std::string_view pending_wellness_sound_{};
     int pending_sound_warmup_ticks_ = 0;
@@ -972,6 +978,49 @@ private:
             is_landscape_ ? 144 : 176, &moji_font_vi_14, lv_color_hex(0x94A3B8));
 
         lv_obj_add_flag(breath_overlay_, LV_OBJ_FLAG_HIDDEN);
+
+        // Pomodoro Focus overlay. No audio device or codec is accessed here.
+        pomodoro_overlay_ = lv_obj_create(lv_screen_active());
+        lv_obj_set_size(pomodoro_overlay_, screen_w_, screen_h_);
+        lv_obj_center(pomodoro_overlay_);
+        lv_obj_set_style_radius(pomodoro_overlay_, is_landscape_ ? 0 : 120, 0);
+        lv_obj_set_style_bg_color(pomodoro_overlay_, lv_color_hex(0x071426), 0);
+        lv_obj_set_style_bg_grad_color(pomodoro_overlay_, lv_color_hex(0x030811), 0);
+        lv_obj_set_style_bg_grad_dir(pomodoro_overlay_, LV_GRAD_DIR_VER, 0);
+        lv_obj_set_style_bg_opa(pomodoro_overlay_, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(pomodoro_overlay_, 0, 0);
+        lv_obj_set_style_pad_all(pomodoro_overlay_, 0, 0);
+        lv_obj_clear_flag(pomodoro_overlay_, LV_OBJ_FLAG_SCROLLABLE);
+
+        pomodoro_arc_ = lv_arc_create(pomodoro_overlay_);
+        const int pomo_arc_size = is_landscape_ ? 204 : 222;
+        lv_obj_set_size(pomodoro_arc_, pomo_arc_size, pomo_arc_size);
+        lv_obj_center(pomodoro_arc_);
+        lv_arc_set_range(pomodoro_arc_, 0, 1000);
+        lv_arc_set_bg_angles(pomodoro_arc_, 0, 360);
+        lv_arc_set_rotation(pomodoro_arc_, 270);
+        lv_arc_set_value(pomodoro_arc_, 0);
+        lv_obj_remove_style(pomodoro_arc_, nullptr, LV_PART_KNOB);
+        lv_obj_clear_flag(pomodoro_arc_, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_arc_width(pomodoro_arc_, 6, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(pomodoro_arc_, 6, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(pomodoro_arc_, lv_color_hex(0x1E293B), LV_PART_MAIN);
+        lv_obj_set_style_arc_color(pomodoro_arc_, lv_color_hex(0x3B82F6), LV_PART_INDICATOR);
+
+        pomodoro_phase_label_ = MakeLabel(
+            pomodoro_overlay_, "TẬP TRUNG", 0, -58,
+            is_landscape_ ? 280 : 192, &moji_font_vi_18, lv_color_hex(0xE0F2FE));
+        pomodoro_time_label_ = MakeLabel(
+            pomodoro_overlay_, "25:00", 0, -8,
+            is_landscape_ ? 250 : 190, &moji_font_vi_50, lv_color_hex(0xFFFFFF));
+        pomodoro_meta_label_ = MakeLabel(
+            pomodoro_overlay_, "Phiên 1/4", 0, 43,
+            is_landscape_ ? 280 : 190, &moji_font_vi_14, lv_color_hex(0xFDE68A));
+        pomodoro_hint_label_ = MakeLabel(
+            pomodoro_overlay_, "BOOT xác nhận khi hết giờ", 0, 76,
+            is_landscape_ ? 300 : 196, &moji_font_vi_14, lv_color_hex(0xCBD5E1));
+        lv_label_set_long_mode(pomodoro_hint_label_, LV_LABEL_LONG_WRAP);
+        lv_obj_add_flag(pomodoro_overlay_, LV_OBJ_FLAG_HIDDEN);
     }
 
     void UpdateAlertOverlayUi() {
@@ -1049,6 +1098,93 @@ private:
 
         lv_obj_clear_flag(breath_overlay_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(breath_overlay_);
+        if (low_battery_popup_ != nullptr) {
+            lv_obj_move_foreground(low_battery_popup_);
+        }
+    }
+
+    void UpdatePomodoroOverlayUi() {
+        if (pomodoro_overlay_ == nullptr) return;
+        const auto s = moji_pomodoro::PomodoroManager::GetInstance().GetSnapshot();
+        const bool breathing = moji_wellness::WellnessManager::GetInstance()
+                                   .GetBreathingSnapshot().active;
+        const auto device_state = Application::GetInstance().GetDeviceState();
+        const bool voice_interaction_active =
+            device_state == kDeviceStateListening ||
+            device_state == kDeviceStateSpeaking ||
+            device_state == kDeviceStateUpgrading;
+        if (s.state == moji_pomodoro::State::Idle || !dashboard_enabled_ ||
+            chat_has_content_ || breathing || voice_interaction_active) {
+            if (!lv_obj_has_flag(pomodoro_overlay_, LV_OBJ_FLAG_HIDDEN)) {
+                lv_obj_add_flag(pomodoro_overlay_, LV_OBJ_FLAG_HIDDEN);
+            }
+            return;
+        }
+
+        uint32_t accent_hex = 0x3B82F6;
+        if (s.phase == moji_pomodoro::Phase::ShortBreak) accent_hex = 0x10B981;
+        if (s.phase == moji_pomodoro::Phase::LongBreak) accent_hex = 0xF59E0B;
+        if (s.state == moji_pomodoro::State::Paused) accent_hex = 0x94A3B8;
+        if (s.state == moji_pomodoro::State::AwaitingTransition) accent_hex = 0xFBBF24;
+
+        const int elapsed = std::clamp(s.duration_seconds - s.remaining_seconds,
+                                       0, std::max(1, s.duration_seconds));
+        const int progress = (elapsed * 1000) / std::max(1, s.duration_seconds);
+        lv_obj_set_style_arc_color(pomodoro_arc_, lv_color_hex(accent_hex), LV_PART_INDICATOR);
+        lv_arc_set_value(pomodoro_arc_, progress);
+
+        char buf[112];
+        lv_label_set_text(pomodoro_phase_label_,
+                          s.state == moji_pomodoro::State::AwaitingTransition
+                              ? "HOÀN THÀNH PHIÊN"
+                              : (s.state == moji_pomodoro::State::Paused
+                                     ? "TẠM DỪNG"
+                                     : moji_pomodoro::PomodoroManager::PhaseNameVi(s.phase)));
+        std::snprintf(buf, sizeof(buf), "%02d:%02d",
+                      s.remaining_seconds / 60, s.remaining_seconds % 60);
+        lv_label_set_text(pomodoro_time_label_, buf);
+        lv_obj_set_style_text_color(pomodoro_time_label_, lv_color_hex(0xFFFFFF), 0);
+
+        const int session_number = std::min(
+            s.completed_in_cycle +
+                ((s.phase == moji_pomodoro::Phase::Focus &&
+                  s.state != moji_pomodoro::State::AwaitingTransition) ? 1 : 0),
+            s.sessions_per_cycle);
+        if (s.phase == moji_pomodoro::Phase::LongBreak) {
+            std::snprintf(buf, sizeof(buf), "Đã hoàn thành %d/%d phiên · Tổng %d",
+                          s.completed_in_cycle, s.sessions_per_cycle, s.completed_total);
+        } else {
+            std::snprintf(buf, sizeof(buf), "Phiên %d/%d · Tổng %d",
+                          session_number, s.sessions_per_cycle, s.completed_total);
+        }
+        if (!s.task.empty()) {
+            const size_t used = std::strlen(buf);
+            std::snprintf(buf + used, sizeof(buf) - used, "\n%.42s", s.task.c_str());
+        }
+        lv_label_set_text(pomodoro_meta_label_, buf);
+
+        const char* hint = "Tập trung · Pause/Resume qua MCP";
+        if (s.state == moji_pomodoro::State::Paused) {
+            hint = "Tạm dừng · MCP: resume để tiếp tục";
+        } else if (s.state == moji_pomodoro::State::AwaitingTransition) {
+            if (s.next_phase == moji_pomodoro::Phase::ShortBreak) {
+                hint = "BOOT: Bắt đầu nghỉ 5 phút";
+            } else if (s.next_phase == moji_pomodoro::Phase::LongBreak) {
+                hint = "BOOT: Bắt đầu nghỉ dài 15 phút";
+            } else {
+                hint = "BOOT: Bắt đầu phiên tập trung tiếp theo";
+            }
+        } else if (s.phase == moji_pomodoro::Phase::ShortBreak ||
+                   s.phase == moji_pomodoro::Phase::LongBreak) {
+            hint = "Gợi ý: Breathing Coach · không tự chạy";
+        }
+        lv_label_set_text(pomodoro_hint_label_, hint);
+
+        lv_obj_clear_flag(pomodoro_overlay_, LV_OBJ_FLAG_HIDDEN);
+        const auto alert = moji_wellness::WellnessManager::GetInstance().GetActiveAlert();
+        if (!alert.active) {
+            lv_obj_move_foreground(pomodoro_overlay_);
+        }
         if (low_battery_popup_ != nullptr) {
             lv_obj_move_foreground(low_battery_popup_);
         }
@@ -1156,6 +1292,28 @@ private:
                         const auto sound = self->pending_wellness_sound_;
                         self->pending_wellness_sound_ = std::string_view{};
                         SchedulePlayWellnessSoundNow(sound);
+                    }
+                }
+                // Keep deadline detection responsive, but avoid redrawing the full-screen
+                // Pomodoro overlay five times per second. The visible timer has 1s precision.
+                const auto ptick = moji_pomodoro::PomodoroManager::GetInstance().Tick();
+                if (ptick.state_changed || (self->anim_tick_ % 5u == 0u)) {
+                    self->UpdatePomodoroOverlayUi();
+                }
+                if (ptick.transition_due) {
+                    // If the user is running Breathing Coach, let that audio/UI
+                    // finish first. The Pomodoro phase remains pending for BOOT/MCP.
+                    const bool breathing_active =
+                        moji_wellness::WellnessManager::GetInstance()
+                            .GetBreathingSnapshot().active;
+                    if (!breathing_active) {
+                        self->TriggerWellnessSound(Lang::Sounds::OGG_EXCLAMATION);
+                        const std::string toast = ptick.message;
+                        Application::GetInstance().Schedule([self, toast]() {
+                            if (self != nullptr) {
+                                self->ShowNotification(toast.c_str(), 5000);
+                            }
+                        });
                     }
                 }
                 const auto wtick = moji_wellness::WellnessManager::GetInstance().Tick();
@@ -1933,6 +2091,7 @@ public:
 
     void RefreshWellnessUi() {
         DisplayLockGuard lock(this);
+        UpdatePomodoroOverlayUi();
         UpdateAlertOverlayUi();
         UpdateBreathingOverlayUi();
         UpdateWellnessChipUi();
@@ -1958,6 +2117,15 @@ public:
             }
             return true;
         }
+        auto& pomodoro = moji_pomodoro::PomodoroManager::GetInstance();
+        const auto pomo = pomodoro.GetSnapshot();
+        if (pomo.state == moji_pomodoro::State::AwaitingTransition &&
+            pomodoro.ConfirmTransition()) {
+            wm.SetPomodoroMode(true);
+            RefreshWellnessUi();
+            ShowNotification("Đã xác nhận: chuyển sang pha tiếp theo", 2500);
+            return true;
+        }
         return false;
     }
 
@@ -1976,7 +2144,7 @@ public:
             return true;
         }
         if (long_press) {
-            wm.StartBreathing(5, true);
+            wm.StartBreathing(0, true);  // Use the user's saved pattern and cycle preference.
             RefreshWellnessUi();
             return true;
         }
@@ -2357,6 +2525,63 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
             });
     }
 
+    [[gnu::noinline]] void InitializePomodoroTools(McpServer& mcp_server, CustomLcdDisplay* display) {
+        Property action_prop("action", kPropertyTypeString, std::string("status"));
+        action_prop.SetMaxLength(16);
+        Property task_prop("task", kPropertyTypeString, std::string(""));
+        task_prop.SetMaxLength(48);
+        mcp_server.AddTool(
+            "self.pomodoro.control",
+            "Control Moji Pomodoro (action: start, pause, resume, confirm, stop, reset, status). Defaults: Focus 25m, short break 5m, long break 15m after 4 completed focus sessions. Phase transitions require manual BOOT/MCP confirmation. Breathing Coach is suggested during breaks but never auto-started. Optional task label up to 48 characters.",
+            PropertyList({action_prop, task_prop}),
+            [display](const PropertyList& properties) -> ToolResult {
+                const auto& action = properties["action"].value<std::string>();
+                auto& pomodoro = moji_pomodoro::PomodoroManager::GetInstance();
+                auto& wellness = moji_wellness::WellnessManager::GetInstance();
+                bool ok = true;
+                std::string note;
+
+                if (action == "start") {
+                    ok = pomodoro.Start(properties["task"].value<std::string>());
+                    if (!ok) return std::unexpected("Pomodoro is already active. Use pause, resume, confirm or stop.");
+                    wellness.SetPomodoroMode(true);
+                    note = "Đã bắt đầu phiên Focus 25 phút.";
+                } else if (action == "pause") {
+                    ok = pomodoro.Pause();
+                    if (!ok) return std::unexpected("Pomodoro is not running.");
+                    note = "Đã tạm dừng Pomodoro.";
+                } else if (action == "resume") {
+                    ok = pomodoro.Resume();
+                    if (!ok) return std::unexpected("Pomodoro is not paused.");
+                    note = "Đã tiếp tục Pomodoro.";
+                } else if (action == "confirm") {
+                    ok = pomodoro.ConfirmTransition();
+                    if (!ok) return std::unexpected("Pomodoro is not waiting for a manual phase confirmation.");
+                    wellness.SetPomodoroMode(true);
+                    note = "Đã xác nhận chuyển pha Pomodoro.";
+                } else if (action == "stop") {
+                    ok = pomodoro.Stop();
+                    if (!ok) return std::unexpected("Pomodoro is already idle.");
+                    wellness.SetPomodoroMode(false);
+                    note = "Đã dừng Pomodoro.";
+                } else if (action == "reset") {
+                    if (pomodoro.GetSnapshot().state != moji_pomodoro::State::Idle) {
+                        return std::unexpected("Stop Pomodoro before resetting statistics.");
+                    }
+                    pomodoro.ResetStatistics();
+                    note = "Đã đặt lại thống kê Pomodoro.";
+                } else if (action == "status") {
+                    return ReturnValue{pomodoro.BuildStatusSummary()};
+                } else {
+                    return std::unexpected("Invalid action. Use start, pause, resume, confirm, stop, reset or status.");
+                }
+
+                display->RefreshWellnessUi();
+                if (!note.empty()) display->ShowNotification(note.c_str(), 3000);
+                return ReturnValue{pomodoro.BuildStatusSummary()};
+            });
+    }
+
     void InitializeTools() {
         auto& mcp_server = McpServer::GetInstance();
         auto* display = static_cast<CustomLcdDisplay*>(GetDisplay());
@@ -2369,6 +2594,7 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
         InitializeMediaTools(mcp_server);
         InitializeWellnessTools(mcp_server, display);
         InitializeBreathingAndReminderTools(mcp_server, display);
+        InitializePomodoroTools(mcp_server, display);
     }
 '''
 
@@ -2424,6 +2650,7 @@ def add_includes(text: str) -> str:
         '#include "moji_weather.h"',
         '#include "moji_media_player.h"',
         '#include "moji_wellness.h"',
+        '#include "moji_pomodoro.h"',
         "#include <freertos/FreeRTOS.h>",
         "#include <freertos/task.h>",
         "#include <lvgl.h>",
@@ -2489,7 +2716,10 @@ def patch_buttons(text: str) -> str:
     new_buttons = r'''void InitializeButtons() {
         boot_button_.OnClick([this]() {
             auto& wm = moji_wellness::WellnessManager::GetInstance();
-            if (wm.GetBreathingSnapshot().active || wm.GetActiveAlert().active) {
+            const auto pomo_state =
+                moji_pomodoro::PomodoroManager::GetInstance().GetSnapshot().state;
+            if (wm.GetBreathingSnapshot().active || wm.GetActiveAlert().active ||
+                pomo_state == moji_pomodoro::State::AwaitingTransition) {
                 Application::GetInstance().Schedule([this]() {
                     auto* display = static_cast<CustomLcdDisplay*>(GetDisplay());
                     if (display != nullptr) {
@@ -2573,7 +2803,7 @@ def copy_support_files(board_dir: Path) -> None:
     for src in sorted(fonts_dir.iterdir()):
         if src.is_file() and src.suffix in {".c", ".h"}:
             shutil.copy2(src, board_dir / src.name)
-    for hdr_name in ("lunar_calendar.h", "moji_weather.h", "moji_media_player.h", "moji_wellness.h"):
+    for hdr_name in ("lunar_calendar.h", "moji_weather.h", "moji_media_player.h", "moji_wellness.h", "moji_pomodoro.h"):
         hdr_path = patch_dir / hdr_name
         if not hdr_path.is_file():
             raise RuntimeError(f"Required Moji header not found: {hdr_path}")
@@ -2605,6 +2835,158 @@ def patch_ota_utc(repo: Path) -> None:
     )
     ota_path.write_text(text[:match.start()] + replacement + text[match.end():], encoding="utf-8")
     print(f"[patched] UTC clock fix in {ota_path}")
+
+
+
+def patch_listening_idle_timeout_30s(repo: Path) -> None:
+    """Close an AutoStop listening session after 30s with no detected user speech.
+
+    This is deliberately separate from Protocol::IsTimeout(): that 120s value is
+    an audio-channel receive-health check, not the user's no-speech wait window.
+    """
+    header_path = repo / "main" / "application.h"
+    source_path = repo / "main" / "application.cc"
+    if not header_path.is_file() or not source_path.is_file():
+        raise RuntimeError("Expected application.h/application.cc for Moji listening timeout patch")
+
+    marker = "MOJI_LISTENING_IDLE_TIMEOUT_30S"
+    header_text = header_path.read_text(encoding="utf-8")
+    source_text = source_path.read_text(encoding="utf-8")
+    if marker in header_text and marker in source_text:
+        print("[skip] 30s no-speech timeout already present")
+        return
+    if marker in header_text or marker in source_text:
+        raise RuntimeError("Partial 30s listening-timeout patch detected; refusing an unsafe re-patch")
+
+    if "#include <atomic>" not in header_text:
+        include_anchor = "#include <cstdint>\n"
+        if include_anchor not in header_text:
+            raise RuntimeError("Could not find cstdint include in application.h")
+        header_text = header_text.replace(include_anchor, include_anchor + "#include <atomic>\n", 1)
+
+    field_anchor = (
+        "    bool pending_listening_start_ = false;  // Waiting for playback to drain before starting listening (auto mode)\n"
+    )
+    if header_text.count(field_anchor) != 1:
+        raise RuntimeError("Could not locate pending_listening_start_ in application.h")
+    header_text = header_text.replace(
+        field_anchor,
+        field_anchor
+        + "    // " + marker + ": expire only the no-user-speech wait, not ASR/LLM/TTS processing.\n"
+        + "    bool moji_listening_timeout_active_ = false;\n"
+        + "    bool moji_listening_timeout_pending_ = false;\n"
+        + "    std::atomic<bool> moji_listening_input_detected_{false};\n",
+        1,
+    )
+
+    def replace_once(text: str, old: str, new: str, description: str) -> str:
+        count = text.count(old)
+        if count != 1:
+            raise RuntimeError(f"Could not uniquely patch {description} (found {count})")
+        return text.replace(old, new, 1)
+
+    source_text = replace_once(
+        source_text,
+        """    callbacks.on_vad_change = [this](bool speaking) {
+        xEventGroupSetBits(event_group_, MAIN_EVENT_VAD_CHANGE);
+    };""",
+        """    callbacks.on_vad_change = [this](bool speaking) {
+        // VAD callbacks are edge-triggered, so latch only speech that begins after
+        // the listening prompt has drained. This is a short queue-state check on VAD edges,
+        // not per-frame work; display/protocol actions stay in the 1Hz application loop.
+        if (speaking && GetDeviceState() == kDeviceStateListening &&
+            audio_service_.IsPlaybackIdle()) {
+            moji_listening_input_detected_.store(true, std::memory_order_relaxed);
+        }
+        xEventGroupSetBits(event_group_, MAIN_EVENT_VAD_CHANGE);
+    };""",
+        "VAD callback",
+    )
+
+    source_text = replace_once(
+        source_text,
+        """    DeviceState new_state = state_machine_.GetState();
+    clock_ticks_ = 0;""",
+        """    DeviceState new_state = state_machine_.GetState();
+    clock_ticks_ = 0;
+    moji_listening_timeout_active_ = false;
+    moji_listening_timeout_pending_ = false;
+    moji_listening_input_detected_.store(false, std::memory_order_relaxed);""",
+        "state-change timeout reset",
+    )
+
+    source_text = replace_once(
+        source_text,
+        """    if (GetDeviceState() != kDeviceStateListening) {
+        return;
+    }
+
+    // Send the start listening command""",
+        """    if (GetDeviceState() != kDeviceStateListening) {
+        return;
+    }
+
+    // Start a 30-second no-speech window only for AutoStop mode. If the listening
+    // prompt is played, begin counting after its playback queue has drained.
+    const bool prompt_will_play = play_popup_on_listening_;
+    moji_listening_input_detected_.store(false, std::memory_order_relaxed);
+    moji_listening_timeout_active_ =
+        (listening_mode_ == kListeningModeAutoStop) && !prompt_will_play;
+    moji_listening_timeout_pending_ =
+        (listening_mode_ == kListeningModeAutoStop) && prompt_will_play;
+    clock_ticks_ = 0;
+
+    // Send the start listening command""",
+        "StartListeningAudio timeout start",
+    )
+
+    source_text = replace_once(
+        source_text,
+        """        if (bits & MAIN_EVENT_CLOCK_TICK) {
+            clock_ticks_++;
+            auto display = Board::GetInstance().GetDisplay();
+            display->UpdateStatusBar();""",
+        """        if (bits & MAIN_EVENT_CLOCK_TICK) {
+            clock_ticks_++;
+            auto display = Board::GetInstance().GetDisplay();
+
+            // MOJI_LISTENING_IDLE_TIMEOUT_30S: start the countdown after the prompt drains.
+            // Do this on the application loop, not in the real-time audio callback.
+            if (moji_listening_timeout_pending_ &&
+                GetDeviceState() == kDeviceStateListening &&
+                audio_service_.IsPlaybackIdle()) {
+                moji_listening_timeout_pending_ = false;
+                moji_listening_timeout_active_ = true;
+                // Preserve any VAD edge that arrived after playback drained but
+                // before this once-per-second timer observed the drained queue.
+                clock_ticks_ = 0;
+            }
+
+            // 30s is only the no-user-speech wait after wake-up. It does not cap
+            // server response time or interrupt an utterance/reply.
+            if (moji_listening_timeout_active_ &&
+                listening_mode_ == kListeningModeAutoStop &&
+                GetDeviceState() == kDeviceStateListening &&
+                !moji_listening_input_detected_.load(std::memory_order_relaxed) &&
+                clock_ticks_ >= 30) {
+                moji_listening_timeout_active_ = false;
+                ESP_LOGI(TAG, "No user speech within 30 seconds; closing listening session");
+                display->ShowNotification("Hết 30 giây chờ giọng nói", 2500);
+                if (protocol_ != nullptr) {
+                    protocol_->CloseAudioChannel();
+                } else {
+                    SetDeviceState(kDeviceStateIdle);
+                }
+            }
+
+            display->UpdateStatusBar();""",
+        "30-second clock-tick timeout",
+    )
+
+    header_path.write_text(header_text, encoding="utf-8")
+    source_path.write_text(source_text, encoding="utf-8")
+    print("[patched] 30s no-speech timeout after Alexa wake/listening start")
+
 
 
 def patch_board_source(path: Path, board: str, board_class: str) -> None:
@@ -2652,6 +3034,7 @@ def main() -> int:
     if source is None:
         raise RuntimeError(f"Could not identify board .cc file in {board_dir}")
     patch_ota_utc(repo)
+    patch_listening_idle_timeout_30s(repo)
     patch_board_source(source, board, profile["board_class"])
     return 0
 
