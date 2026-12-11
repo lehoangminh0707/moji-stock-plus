@@ -29,13 +29,17 @@ Validation:
 
 WireGuard feature branch status (feature/moji-wireguard):
 - Added optional WireGuard client using esphome/wireguard 0.4.8.
+- Added WireGuard group to the existing Wi-Fi captive portal Advanced Settings (no separate HTTP server).
+- Added two Moji key modes: libsodium-generated Curve25519 keypair (persistent across reboot) or imported Base64 private key with derived Public Key.
+- Portal shows a copyable Moji Public Key; stored private/PSK values are not returned to the browser. PSK can be explicitly cleared.
+- Portal can save an incomplete VPN draft while disabled; enabling requires complete validated peer/network fields.
 - Added NVS configuration, MCP configure/control/status tools, Wi-Fi/time readiness checks, retry/reconnect state machine.
 - VPN defaults OFF; manager tick uses the existing one-second Application main-loop event; no new FreeRTOS task or audio callback integration.
 - Uses lwIP tcpip_callback_wait() for WireGuard APIs that operate on lwIP state.
 - Does not set the WireGuard interface as the system default.
 - Routing limitation: outbound route is derived from WireGuard address/netmask; only one AllowedIP subnet is exposed by the initial MCP configure tool. Full-tunnel netmask 0.0.0.0 is rejected.
 - Patcher and firmware integration have been reviewed against the upstream v2.6.0 source shape, including the Application tick and board-source CMake glob.
-- WireGuard branch Python patcher execution: NOT RUN in a local checkout.
+- WireGuard Portal patcher Python syntax / fixture execution after the latest changes: NOT RUN (container has no external network and the full upstream checkout is not mounted).
 - ESP-IDF 6.0.2 compile / clean Docker build with WireGuard: NOT RUN.
 - WireGuard server handshake / remote subnet traffic test: NOT RUN.
 - Moji hardware smoke test and Alexa latency comparison with VPN OFF/ON: NOT RUN.
