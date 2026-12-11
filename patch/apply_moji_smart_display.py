@@ -1108,9 +1108,16 @@ private:
         const auto s = moji_pomodoro::PomodoroManager::GetInstance().GetSnapshot();
         const bool breathing = moji_wellness::WellnessManager::GetInstance()
                                    .GetBreathingSnapshot().active;
+        const auto device_state = Application::GetInstance().GetDeviceState();
+        const bool voice_interaction_active =
+            device_state == kDeviceStateListening ||
+            device_state == kDeviceStateSpeaking ||
+            device_state == kDeviceStateUpgrading;
         if (s.state == moji_pomodoro::State::Idle || !dashboard_enabled_ ||
-            chat_has_content_ || breathing) {
-            lv_obj_add_flag(pomodoro_overlay_, LV_OBJ_FLAG_HIDDEN);
+            chat_has_content_ || breathing || voice_interaction_active) {
+            if (!lv_obj_has_flag(pomodoro_overlay_, LV_OBJ_FLAG_HIDDEN)) {
+                lv_obj_add_flag(pomodoro_overlay_, LV_OBJ_FLAG_HIDDEN);
+            }
             return;
         }
 
@@ -1287,8 +1294,12 @@ private:
                         SchedulePlayWellnessSoundNow(sound);
                     }
                 }
+                // Keep deadline detection responsive, but avoid redrawing the full-screen
+                // Pomodoro overlay five times per second. The visible timer has 1s precision.
                 const auto ptick = moji_pomodoro::PomodoroManager::GetInstance().Tick();
-                self->UpdatePomodoroOverlayUi();
+                if (ptick.state_changed || (self->anim_tick_ % 5u == 0u)) {
+                    self->UpdatePomodoroOverlayUi();
+                }
                 if (ptick.transition_due) {
                     // If the user is running Breathing Coach, let that audio/UI
                     // finish first. The Pomodoro phase remains pending for BOOT/MCP.
