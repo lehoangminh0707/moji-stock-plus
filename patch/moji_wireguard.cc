@@ -1,8 +1,10 @@
 #include "moji_wireguard.h"
 
+#include <array>
 #include <ctime>
 #include <cstring>
 #include <mutex>
+#include <sodium.h>
 #include <sstream>
 
 #include "esp_log.h"
@@ -38,8 +40,67 @@ bool IsIPv4(const std::string& value, ip4_addr_t* parsed = nullptr) {
     return true;
 }
 
+bool DecodeWireGuardKey(const std::string& value,
+                        std::array<unsigned char, crypto_box_SECRETKEYBYTES>* decoded) {
+    if (decoded == nullptr || value.size() != 44 || sodium_init() < 0) {
+        return false;
+    }
+    size_t decoded_length = 0;
+    const int result = sodium_base642bin(
+        decoded->data(), decoded->size(), value.data(), value.size(),
+        nullptr, &decoded_length, nullptr, sodium_base64_VARIANT_ORIGINAL);
+    return result == 0 && decoded_length == crypto_box_SECRETKEYBYTES;
+}
+
+std::string EncodeWireGuardKey(const unsigned char* bytes, size_t length) {
+    std::array<char, sodium_base64_ENCODED_LEN(crypto_box_PUBLICKEYBYTES,
+                                               sodium_base64_VARIANT_ORIGINAL)> encoded{};
+    if (bytes == nullptr || length != crypto_box_PUBLICKEYBYTES || sodium_init() < 0 ||
+        sodium_bin2base64(encoded.data(), encoded.size(), bytes, length,
+                          sodium_base64_VARIANT_ORIGINAL) == nullptr) {
+        return {};
+    }
+    return std::string(encoded.data());
+}
+
+bool GenerateWireGuardKeypair(std::string* private_key, std::string* public_key) {
+    if (private_key == nullptr || public_key == nullptr || sodium_init() < 0) {
+        return false;
+    }
+    std::array<unsigned char, crypto_box_PUBLICKEYBYTES> public_bytes{};
+    std::array<unsigned char, crypto_box_SECRETKEYBYTES> private_bytes{};
+    const int result = crypto_box_keypair(public_bytes.data(), private_bytes.data());
+    if (result == 0) {
+        *private_key = EncodeWireGuardKey(private_bytes.data(), private_bytes.size());
+        *public_key = EncodeWireGuardKey(public_bytes.data(), public_bytes.size());
+    }
+    sodium_memzero(private_bytes.data(), private_bytes.size());
+    sodium_memzero(public_bytes.data(), public_bytes.size());
+    return result == 0 && !private_key->empty() && !public_key->empty();
+}
+
+std::string DeriveWireGuardPublicKey(const std::string& private_key) {
+    std::array<unsigned char, crypto_box_SECRETKEYBYTES> private_bytes{};
+    std::array<unsigned char, crypto_box_PUBLICKEYBYTES> public_bytes{};
+    if (!DecodeWireGuardKey(private_key, &private_bytes)) {
+        sodium_memzero(private_bytes.data(), private_bytes.size());
+        return {};
+    }
+    const int result = crypto_scalarmult_curve25519_base(public_bytes.data(),
+                                                         private_bytes.data());
+    const std::string encoded = result == 0
+                                    ? EncodeWireGuardKey(public_bytes.data(), public_bytes.size())
+                                    : std::string{};
+    sodium_memzero(private_bytes.data(), private_bytes.size());
+    sodium_memzero(public_bytes.data(), public_bytes.size());
+    return encoded;
+}
+
 bool IsWireGuardKey(const std::string& value) {
-    return value.size() == 44 && value.back() == '=';
+    std::array<unsigned char, crypto_box_SECRETKEYBYTES> decoded{};
+    const bool valid = DecodeWireGuardKey(value, &decoded);
+    sodium_memzero(decoded.data(), decoded.size());
+    return valid;
 }
 
 int64_t MonotonicSeconds() {
@@ -61,6 +122,10 @@ bool WireGuardManager::LoadConfig() {
     config_.address = settings.GetString("address");
     config_.netmask = settings.GetString("netmask");
     config_.private_key = settings.GetString("private_key");
+    key_mode_ = settings.GetString("key_mode");
+    if (key_mode_ != "generated" && key_mode_ != "manual") {
+        key_mode_ = config_.private_key.empty() ? "generated" : "manual";
+    }
     config_.endpoint = settings.GetString("endpoint");
     config_.peer_port = static_cast<uint16_t>(settings.GetInt("peer_port", 51820));
     config_.peer_public_key = settings.GetString("peer_public_key");
@@ -149,6 +214,7 @@ bool WireGuardManager::Configure(const std::string& address,
     config_.address = address;
     config_.netmask = netmask;
     config_.private_key = private_key;
+    key_mode_ = "manual";  // MCP configure supplies an explicit private key.
     config_.endpoint = endpoint;
     config_.peer_port = peer_port;
     config_.peer_public_key = peer_public_key;
@@ -165,6 +231,7 @@ bool WireGuardManager::Configure(const std::string& address,
         settings.SetString("address", config_.address);
         settings.SetString("netmask", config_.netmask);
         settings.SetString("private_key", config_.private_key);
+        settings.SetString("key_mode", key_mode_);
         settings.SetString("endpoint", config_.endpoint);
         settings.SetInt("peer_port", config_.peer_port);
         settings.SetString("peer_public_key", config_.peer_public_key);
@@ -175,6 +242,173 @@ bool WireGuardManager::Configure(const std::string& address,
     }
 
     ESP_LOGI(TAG, "WireGuard configuration saved (keys are not logged)");
+    return true;
+}
+
+bool WireGuardManager::EnsureGeneratedKeypair(std::string* error) {
+    std::lock_guard<std::mutex> lock(ManagerMutex());
+    if (key_mode_ != "generated") {
+        if (error != nullptr) {
+            *error = "Manual key mode is selected; enter a private key in the portal.";
+        }
+        return !config_.private_key.empty();
+    }
+    if (!config_.private_key.empty()) {
+        return true;
+    }
+
+    std::string private_key;
+    std::string public_key;
+    if (!GenerateWireGuardKeypair(&private_key, &public_key)) {
+        if (error != nullptr) {
+            *error = "Could not generate a WireGuard keypair using the device random source.";
+        }
+        return false;
+    }
+    config_.private_key = private_key;
+    {
+        Settings settings(SETTINGS_NS, true);
+        settings.SetString("private_key", config_.private_key);
+        settings.SetString("key_mode", key_mode_);
+    }
+    ESP_LOGI(TAG, "Generated and stored a WireGuard keypair; private key is not logged");
+    return true;
+}
+
+PortalConfigSnapshot WireGuardManager::GetPortalConfig() {
+    std::lock_guard<std::mutex> lock(ManagerMutex());
+    PortalConfigSnapshot snapshot{};
+    snapshot.enabled = enabled_;
+    snapshot.key_mode = key_mode_;
+    snapshot.address = config_.address;
+    snapshot.netmask = config_.netmask;
+    snapshot.endpoint = config_.endpoint;
+    snapshot.peer_port = config_.peer_port;
+    snapshot.peer_public_key = config_.peer_public_key;
+    snapshot.allowed_ip = config_.allowed_ip;
+    snapshot.allowed_netmask = config_.allowed_netmask;
+    snapshot.keepalive_seconds = config_.keepalive_seconds;
+    snapshot.has_private_key = !config_.private_key.empty();
+    snapshot.has_preshared_key = !config_.preshared_key.empty();
+    snapshot.public_key = DeriveWireGuardPublicKey(config_.private_key);
+    return snapshot;
+}
+
+bool WireGuardManager::SavePortalConfig(const PortalConfigSnapshot& requested,
+                                        const std::string& manual_private_key,
+                                        bool private_key_submitted,
+                                        const std::string& preshared_key,
+                                        bool preshared_key_submitted,
+                                        std::string* error) {
+    auto fail = [error](const char* message) {
+        if (error != nullptr) {
+            *error = message;
+        }
+        return false;
+    };
+
+    if (requested.key_mode != "generated" && requested.key_mode != "manual") {
+        return fail("Select either automatic key generation or manual private-key entry.");
+    }
+
+    Config current;
+    std::string current_key_mode;
+    {
+        std::lock_guard<std::mutex> lock(ManagerMutex());
+        current = config_;
+        current_key_mode = key_mode_;
+    }
+
+    std::string selected_private_key;
+    if (requested.key_mode == "generated") {
+        if (current_key_mode == "generated" && !current.private_key.empty()) {
+            selected_private_key = current.private_key;
+        } else {
+            std::string generated_public_key;
+            if (!GenerateWireGuardKeypair(&selected_private_key, &generated_public_key)) {
+                return fail("Could not generate a WireGuard keypair.");
+            }
+        }
+    } else if (private_key_submitted && !manual_private_key.empty()) {
+        selected_private_key = manual_private_key;
+    } else if (current_key_mode == "manual" && !current.private_key.empty()) {
+        // The portal never sends a stored private key back to the browser.
+        selected_private_key = current.private_key;
+    } else {
+        return fail("Enter the Moji private key for manual mode, or choose automatic generation.");
+    }
+
+    const std::string derived_public_key = DeriveWireGuardPublicKey(selected_private_key);
+    if (derived_public_key.empty()) {
+        return fail("The Moji private key must be a valid Base64-encoded 32-byte WireGuard key.");
+    }
+
+    Config next;
+    next.address = requested.address;
+    next.netmask = requested.netmask;
+    next.private_key = selected_private_key;
+    next.endpoint = requested.endpoint;
+    next.peer_port = requested.peer_port;
+    next.peer_public_key = requested.peer_public_key;
+    next.preshared_key = preshared_key_submitted ? preshared_key : current.preshared_key;
+    next.allowed_ip = requested.allowed_ip;
+    next.allowed_netmask = requested.allowed_netmask;
+    next.keepalive_seconds = requested.keepalive_seconds;
+
+    if (!next.preshared_key.empty() && !IsWireGuardKey(next.preshared_key)) {
+        return fail("The Preshared Key must be a valid Base64-encoded 32-byte key.");
+    }
+
+    const bool complete = !next.address.empty() && !next.netmask.empty() &&
+                          !next.endpoint.empty() && !next.peer_public_key.empty() &&
+                          !next.allowed_ip.empty() && !next.allowed_netmask.empty();
+    if (requested.enabled && !complete) {
+        return fail("Complete the VPN address, netmask, server endpoint, server public key, and Allowed IP fields before enabling VPN.");
+    }
+
+    if (complete) {
+        if (!Configure(next.address, next.netmask, next.private_key, next.endpoint,
+                       next.peer_port, next.peer_public_key, next.preshared_key,
+                       next.allowed_ip, next.allowed_netmask, next.keepalive_seconds, error)) {
+            return false;
+        }
+        {
+            std::lock_guard<std::mutex> lock(ManagerMutex());
+            key_mode_ = requested.key_mode;
+            Settings settings(SETTINGS_NS, true);
+            settings.SetString("key_mode", key_mode_);
+        }
+    } else {
+        // Allow saving a keypair and an incomplete VPN draft without enabling the tunnel.
+        std::lock_guard<std::mutex> lock(ManagerMutex());
+        if (initialized_) {
+            RunOnTcpip(Operation::Disconnect);
+        }
+        ResetRuntimeState();
+        config_ = std::move(next);
+        key_mode_ = requested.key_mode;
+        configured_ = false;
+        enabled_ = false;
+        state_ = "not_configured";
+        Settings settings(SETTINGS_NS, true);
+        settings.SetString("address", config_.address);
+        settings.SetString("netmask", config_.netmask);
+        settings.SetString("private_key", config_.private_key);
+        settings.SetString("key_mode", key_mode_);
+        settings.SetString("endpoint", config_.endpoint);
+        settings.SetInt("peer_port", config_.peer_port);
+        settings.SetString("peer_public_key", config_.peer_public_key);
+        settings.SetString("preshared_key", config_.preshared_key);
+        settings.SetString("allowed_ip", config_.allowed_ip);
+        settings.SetString("allowed_mask", config_.allowed_netmask);
+        settings.SetInt("keepalive", config_.keepalive_seconds);
+        settings.SetBool("enabled", false);
+    }
+
+    if (requested.enabled) {
+        return Enable(error);
+    }
+    Disable();
     return true;
 }
 
