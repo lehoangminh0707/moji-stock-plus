@@ -2705,7 +2705,10 @@ def patch_buttons(text: str) -> str:
     new_buttons = r'''void InitializeButtons() {
         boot_button_.OnClick([this]() {
             auto& wm = moji_wellness::WellnessManager::GetInstance();
-            if (wm.GetBreathingSnapshot().active || wm.GetActiveAlert().active) {
+            const auto pomo_state =
+                moji_pomodoro::PomodoroManager::GetInstance().GetSnapshot().state;
+            if (wm.GetBreathingSnapshot().active || wm.GetActiveAlert().active ||
+                pomo_state == moji_pomodoro::State::AwaitingTransition) {
                 Application::GetInstance().Schedule([this]() {
                     auto* display = static_cast<CustomLcdDisplay*>(GetDisplay());
                     if (display != nullptr) {
