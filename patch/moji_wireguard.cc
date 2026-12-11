@@ -105,13 +105,14 @@ bool WireGuardManager::Configure(const std::string& address,
     ip4_addr_t tunnel_address{};
     ip4_addr_t tunnel_mask{};
     ip4_addr_t allowed_address{};
+    ip4_addr_t allowed_mask{};
     if (!IsIPv4(address, &tunnel_address) ||
         !IsIPv4(netmask, &tunnel_mask) ||
         !IsIPv4(allowed_ip, &allowed_address) ||
-        !IsIPv4(allowed_netmask)) {
+        !IsIPv4(allowed_netmask, &allowed_mask)) {
         return fail("Invalid IPv4 address or netmask.");
     }
-    if (netmask == "0.0.0.0") {
+    if (netmask == "0.0.0.0" || allowed_netmask == "0.0.0.0") {
         return fail("0.0.0.0 netmask would route all traffic through VPN; full tunnel is disabled.");
     }
     if (!IsWireGuardKey(private_key) || !IsWireGuardKey(peer_public_key)) {
@@ -127,17 +128,15 @@ bool WireGuardManager::Configure(const std::string& address,
     if (peer_port == 0) {
         return fail("peer_port must be between 1 and 65535.");
     }
-    if (keepalive_seconds > 65535) {
-        return fail("keepalive_seconds is out of range.");
-    }
-
     // The WireGuard component derives the outbound route from address/netmask.
     // Keep the configured AllowedIP inside that route and never install a default route.
     const uint32_t tunnel_network = ip4_addr_get_u32(&tunnel_address) &
                                    ip4_addr_get_u32(&tunnel_mask);
     const uint32_t allowed_network = ip4_addr_get_u32(&allowed_address) &
                                      ip4_addr_get_u32(&tunnel_mask);
-    if (tunnel_network != allowed_network) {
+    if (tunnel_network != allowed_network ||
+        (ip4_addr_get_u32(&allowed_mask) & ip4_addr_get_u32(&tunnel_mask)) !=
+            ip4_addr_get_u32(&tunnel_mask)) {
         return fail("allowed_ip must be inside the network covered by the tunnel address/netmask.");
     }
 
@@ -304,9 +303,10 @@ void WireGuardManager::Tick() {
     }
 
     if (!IsWifiConnected()) {
-        if (initialized_) {
+        if (initialized_ && connect_started_) {
             RunOnTcpip(Operation::Disconnect);
-            ResetRuntimeState();
+            connect_started_ = false;
+            peer_up_ = false;
         }
         state_ = "waiting_for_wifi";
         return;
@@ -347,6 +347,9 @@ void WireGuardManager::Tick() {
         } else if (result == ESP_ERR_RETRY) {
             state_ = "resolving_endpoint";
         } else {
+            RunOnTcpip(Operation::Disconnect);
+            initialized_ = false;
+            connect_started_ = false;
             state_ = "connect_error";
             ESP_LOGW(TAG, "WireGuard connect attempt failed: %d", result);
         }
