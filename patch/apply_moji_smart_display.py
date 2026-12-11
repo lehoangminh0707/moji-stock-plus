@@ -2669,6 +2669,9 @@ def copy_support_files(board_dir: Path) -> None:
         if not hdr_path.is_file():
             raise RuntimeError(f"Required Moji header not found: {hdr_path}")
         shutil.copy2(hdr_path, board_dir / hdr_name)
+        if hdr_name == "moji_wireguard.h":
+            # application.cc lives in main/ and does not inherit the board include path.
+            shutil.copy2(hdr_path, board_dir.parents[2] / hdr_name)
 
 
 def patch_ota_utc(repo: Path) -> None:
