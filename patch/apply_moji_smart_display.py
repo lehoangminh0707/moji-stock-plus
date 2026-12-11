@@ -2837,6 +2837,139 @@ def patch_ota_utc(repo: Path) -> None:
     print(f"[patched] UTC clock fix in {ota_path}")
 
 
+
+def patch_listening_idle_timeout_30s(repo: Path) -> None:
+    """Close an AutoStop listening session after 30s with no detected user speech.
+
+    This is deliberately separate from Protocol::IsTimeout(): that 120s value is
+    an audio-channel receive-health check, not the user's no-speech wait window.
+    """
+    header_path = repo / "main" / "application.h"
+    source_path = repo / "main" / "application.cc"
+    if not header_path.is_file() or not source_path.is_file():
+        raise RuntimeError("Expected application.h/application.cc for Moji listening timeout patch")
+
+    marker = "MOJI_LISTENING_IDLE_TIMEOUT_30S"
+    header_text = header_path.read_text(encoding="utf-8")
+    source_text = source_path.read_text(encoding="utf-8")
+    if marker in header_text and marker in source_text:
+        print("[skip] 30s no-speech timeout already present")
+        return
+    if marker in header_text or marker in source_text:
+        raise RuntimeError("Partial 30s listening-timeout patch detected; refusing an unsafe re-patch")
+
+    if "#include <atomic>" not in header_text:
+        include_anchor = "#include <cstdint>\n"
+        if include_anchor not in header_text:
+            raise RuntimeError("Could not find cstdint include in application.h")
+        header_text = header_text.replace(include_anchor, include_anchor + "#include <atomic>\n", 1)
+
+    field_anchor = (
+        "    bool pending_listening_start_ = false;  // Waiting for playback to drain before starting listening (auto mode)\n"
+    )
+    if header_text.count(field_anchor) != 1:
+        raise RuntimeError("Could not locate pending_listening_start_ in application.h")
+    header_text = header_text.replace(
+        field_anchor,
+        field_anchor
+        + "    // " + marker + ": expire only the no-user-speech wait, not ASR/LLM/TTS processing.\n"
+        + "    bool moji_listening_timeout_active_ = false;\n"
+        + "    std::atomic<bool> moji_listening_input_detected_{false};\n",
+        1,
+    )
+
+    def replace_once(text: str, old: str, new: str, description: str) -> str:
+        count = text.count(old)
+        if count != 1:
+            raise RuntimeError(f"Could not uniquely patch {description} (found {count})")
+        return text.replace(old, new, 1)
+
+    source_text = replace_once(
+        source_text,
+        """    callbacks.on_vad_change = [this](bool speaking) {
+        xEventGroupSetBits(event_group_, MAIN_EVENT_VAD_CHANGE);
+    };""",
+        """    callbacks.on_vad_change = [this](bool speaking) {
+        // Latch the first real voice activity after the listening prompt has drained.
+        // This callback runs on the audio path, so only a short atomic store is added.
+        if (speaking && GetDeviceState() == kDeviceStateListening &&
+            audio_service_.IsPlaybackIdle()) {
+            moji_listening_input_detected_.store(true, std::memory_order_relaxed);
+        }
+        xEventGroupSetBits(event_group_, MAIN_EVENT_VAD_CHANGE);
+    };""",
+        "VAD callback",
+    )
+
+    source_text = replace_once(
+        source_text,
+        """    DeviceState new_state = state_machine_.GetState();
+    clock_ticks_ = 0;""",
+        """    DeviceState new_state = state_machine_.GetState();
+    clock_ticks_ = 0;
+    moji_listening_timeout_active_ = false;
+    moji_listening_input_detected_.store(false, std::memory_order_relaxed);""",
+        "state-change timeout reset",
+    )
+
+    source_text = replace_once(
+        source_text,
+        """    if (GetDeviceState() != kDeviceStateListening) {
+        return;
+    }
+
+    // Send the start listening command""",
+        """    if (GetDeviceState() != kDeviceStateListening) {
+        return;
+    }
+
+    // Start a 30-second no-speech window only for AutoStop mode. Once VAD detects
+    // user speech, leave the session open for server-side ASR/LLM/TTS to complete.
+    moji_listening_input_detected_.store(false, std::memory_order_relaxed);
+    moji_listening_timeout_active_ = (listening_mode_ == kListeningModeAutoStop);
+    clock_ticks_ = 0;
+
+    // Send the start listening command""",
+        "StartListeningAudio timeout start",
+    )
+
+    source_text = replace_once(
+        source_text,
+        """        if (bits & MAIN_EVENT_CLOCK_TICK) {
+            clock_ticks_++;
+            auto display = Board::GetInstance().GetDisplay();
+            display->UpdateStatusBar();""",
+        """        if (bits & MAIN_EVENT_CLOCK_TICK) {
+            clock_ticks_++;
+            auto display = Board::GetInstance().GetDisplay();
+
+            // 30s means waiting for the user to begin speaking after wake-up.
+            // It does not cap server response time or interrupt an utterance/reply.
+            if (moji_listening_timeout_active_ &&
+                listening_mode_ == kListeningModeAutoStop &&
+                GetDeviceState() == kDeviceStateListening &&
+                !moji_listening_input_detected_.load(std::memory_order_relaxed) &&
+                clock_ticks_ >= 30) {
+                moji_listening_timeout_active_ = false;
+                ESP_LOGI(TAG, "No user speech within 30 seconds; closing listening session");
+                display->ShowNotification("Hết 30 giây chờ giọng nói", 2500);
+                if (protocol_ != nullptr) {
+                    protocol_->CloseAudioChannel();
+                } else {
+                    SetDeviceState(kDeviceStateIdle);
+                }
+            }
+
+            display->UpdateStatusBar();""",
+        "30-second clock-tick timeout",
+    )
+
+    header_path.write_text(header_text, encoding="utf-8")
+    source_path.write_text(source_text, encoding="utf-8")
+    print("[patched] 30s no-speech timeout after Alexa wake/listening start")
+
+
+
 def patch_board_source(path: Path, board: str, board_class: str) -> None:
     copy_support_files(path.parent)
     text = path.read_text(encoding="utf-8")
@@ -2882,6 +3015,7 @@ def main() -> int:
     if source is None:
         raise RuntimeError(f"Could not identify board .cc file in {board_dir}")
     patch_ota_utc(repo)
+    patch_listening_idle_timeout_30s(repo)
     patch_board_source(source, board, profile["board_class"])
     return 0
 
