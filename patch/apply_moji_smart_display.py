@@ -2768,20 +2768,21 @@ def patch_wireguard_dependency(repo: Path) -> None:
         manifest.write_text(text, encoding="utf-8")
         print("[patched] pinned esphome/wireguard 0.4.8 dependency")
 
-    # The WireGuard component keeps libsodium private; main/ uses its keypair API
-    # directly for generating and deriving the Moji Curve25519 keypair.
+    # The main component directly includes esp_wireguard.h and sodium.h.
+    # The component manifest resolves both managed dependencies; expose them to
+    # the main target because wireguard marks libsodium as a private dependency.
     cmake_path = repo / "main" / "CMakeLists.txt"
     if not cmake_path.is_file():
         raise RuntimeError(f"Expected main CMakeLists.txt not found: {cmake_path}")
     cmake = cmake_path.read_text(encoding="utf-8")
     cmake_anchor = 'set(MAIN_PRIV_REQUIRES_EXTRA "")'
-    requirement = 'list(APPEND MAIN_PRIV_REQUIRES_EXTRA esphome__libsodium)'
+    requirement = 'list(APPEND MAIN_PRIV_REQUIRES_EXTRA esphome__wireguard esphome__libsodium)'
     if requirement not in cmake:
         if cmake_anchor not in cmake:
             raise RuntimeError(f"Could not find MAIN_PRIV_REQUIRES_EXTRA anchor in {cmake_path}")
         cmake = cmake.replace(cmake_anchor, cmake_anchor + "\n" + requirement, 1)
         cmake_path.write_text(cmake, encoding="utf-8")
-        print("[patched] exposed esphome__libsodium to the main component")
+        print("[patched] exposed esphome__wireguard and esphome__libsodium to the main component")
 
 
 MOJI_WIREGUARD_PORTAL_MARKER = "MOJI_WIREGUARD_PORTAL_V1"
