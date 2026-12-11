@@ -37,17 +37,20 @@ Mặc định chọn model **`wn9_alexa`** – câu đánh thức **“Alexa”*
 
 ## WireGuard VPN Client (nhánh thử nghiệm)
 
-Nhánh \`feature/moji-wireguard\` bổ sung WireGuard Client tùy chọn cho Moji ESP32-S3. VPN mặc định OFF, không thay đổi default network interface, không tạo task FreeRTOS riêng và không can thiệp AudioService/WakeNet.
+Nhánh `feature/moji-wireguard` bổ sung WireGuard Client tùy chọn cho Moji ESP32-S3. VPN mặc định OFF, không thay đổi default network interface, không tạo task FreeRTOS riêng và không can thiệp AudioService/WakeNet.
 
-- MCP: \`self.wireguard.configure\`, \`self.wireguard.control\`, \`self.wireguard.status\`.
+- Cấu hình trong Wi-Fi captive portal hiện có: nhóm **WireGuard VPN** trong Advanced Settings.
+- Hai chế độ quản lý key: **tự sinh Private/Public Key trên Moji** hoặc **nhập Private Key thủ công**.
+- Public Key của Moji được hiển thị qua nút Copy để thêm Peer trên WireGuard Server; Private Key và PSK đã lưu không được trả về trang Setup.
+- MCP: `self.wireguard.configure`, `self.wireguard.control`, `self.wireguard.status`.
 - Chờ Wi-Fi và system clock đồng bộ trước khi kết nối.
 - Hỗ trợ một peer và một AllowedIP subnet trong bản đầu.
-- Không chấp nhận netmask \`0.0.0.0\` để tránh Full Tunnel.
+- Không chấp nhận netmask `0.0.0.0` để tránh Full Tunnel.
 - Key được lưu NVS; bật NVS/Flash Encryption khi triển khai thật.
 
-**Giới hạn định tuyến:** ESP WireGuard trên lwIP không có static route CIDR tùy ý. Outbound route được suy ra từ \`address/netmask\`; subnet AllowedIP phải được bao phủ bởi mạng đó. Đọc [WIREGUARD_VI.md](WIREGUARD_VI.md) trước khi cấp cấu hình thật.
+**Giới hạn định tuyến:** ESP WireGuard trên lwIP không có static route CIDR tùy ý. Outbound route được suy ra từ `address/netmask`; subnet AllowedIP phải được bao phủ bởi mạng đó. Đọc [WIREGUARD_VI.md](WIREGUARD_VI.md) trước khi cấp cấu hình thật.
 
-Bản này mới có tích hợp mã và patcher; cần clean Docker build, WireGuard handshake, kiểm tra Alexa và thử nghiệm Moji phần cứng trước khi sử dụng production.
+Tích hợp Portal và key management đã được thêm vào mã/patcher; chưa có clean Docker build, handshake với server thật hoặc thử nghiệm phần cứng. Không xem đây là firmware đã xác nhận production trước các bước kiểm thử đó.
 
 ## 2. Yêu cầu máy build
 
