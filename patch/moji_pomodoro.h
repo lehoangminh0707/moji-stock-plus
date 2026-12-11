@@ -3,6 +3,7 @@
 #include <esp_timer.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
@@ -163,11 +164,13 @@ public:
             remaining_ms = 0;
         }
         s.remaining_seconds = static_cast<int>((remaining_ms + 999) / 1000);
+        const bool break_phase =
+            phase_ == Phase::ShortBreak || phase_ == Phase::LongBreak;
+        const bool next_is_break =
+            next_phase_ == Phase::ShortBreak || next_phase_ == Phase::LongBreak;
         s.breathing_suggestion =
-            state_ != State::Idle &&
-            (phase_ == Phase::ShortBreak || phase_ == Phase::LongBreak ||
-             (state_ == State::AwaitingTransition &&
-              (next_phase_ == Phase::ShortBreak || next_phase_ == Phase::LongBreak)));
+            ((state_ == State::Running || state_ == State::Paused) && break_phase) ||
+            (state_ == State::AwaitingTransition && next_is_break);
         return s;
     }
 
@@ -261,7 +264,7 @@ private:
 
     static std::string SanitizeTask(const std::string& raw) {
         std::string clean;
-        clean.reserve(std::min<size_t>(raw.size(), 48));
+        clean.reserve(std::min<std::size_t>(raw.size(), 48));
         for (char c : raw) {
             if (c == '\n' || c == '\r' || c == '|' || c == '\t') c = ' ';
             if (clean.size() >= 48) break;
