@@ -223,6 +223,7 @@ bool WireGuardManager::IsSystemClockReady() const {
 void WireGuardManager::ResetRuntimeState() {
     initialized_ = false;
     connect_started_ = false;
+    connect_attempted_ = false;
     peer_up_ = false;
     last_attempt_seconds_ = 0;
     last_status_seconds_ = 0;
@@ -303,10 +304,12 @@ void WireGuardManager::Tick() {
     }
 
     if (!IsWifiConnected()) {
-        if (initialized_ && connect_started_) {
+        if (initialized_ && connect_attempted_) {
             RunOnTcpip(Operation::Disconnect);
             connect_started_ = false;
+            connect_attempted_ = false;
             peer_up_ = false;
+            last_attempt_seconds_ = 0;
         }
         state_ = "waiting_for_wifi";
         return;
@@ -340,6 +343,7 @@ void WireGuardManager::Tick() {
         }
         last_attempt_seconds_ = now;
         const int result = RunOnTcpip(Operation::Connect);
+        connect_attempted_ = true;
         if (result == ESP_OK) {
             connect_started_ = true;
             state_ = "handshaking";
@@ -350,6 +354,7 @@ void WireGuardManager::Tick() {
             RunOnTcpip(Operation::Disconnect);
             initialized_ = false;
             connect_started_ = false;
+            connect_attempted_ = false;
             state_ = "connect_error";
             ESP_LOGW(TAG, "WireGuard connect attempt failed: %d", result);
         }
@@ -370,7 +375,8 @@ std::string WireGuardManager::BuildStatusSummary() {
         << "; enabled=" << (enabled_ ? "true" : "false")
         << "; configured=" << (configured_ ? "true" : "false")
         << "; peer=" << (peer_up_ ? "up" : "not confirmed")
-        << "; route=" << (configured_ ? config_.address + "/" + config_.netmask : "none")
+        << "; tunnel_subnet=" << (configured_ ? config_.address + "/" + config_.netmask : "none")
+        << "; allowed_ip=" << (configured_ ? config_.allowed_ip + "/" + config_.allowed_netmask : "none")
         << "; endpoint=" << (configured_ ? config_.endpoint + ":" +
                               std::to_string(config_.peer_port) : "none")
         << ". Keys are never returned.";
