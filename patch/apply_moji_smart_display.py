@@ -2891,9 +2891,11 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
         xEventGroupSetBits(event_group_, MAIN_EVENT_VAD_CHANGE);
     };""",
         """    callbacks.on_vad_change = [this](bool speaking) {
-        // Only latch VAD here. The 1Hz application loop handles prompt-drain grace,
-        // keeping queue locks and display/protocol work off the real-time audio callback.
-        if (speaking && GetDeviceState() == kDeviceStateListening) {
+        // VAD callbacks are edge-triggered, so latch only speech that begins after
+        // the listening prompt has drained. This is a short queue-state check on VAD edges,
+        // not per-frame work; display/protocol actions stay in the 1Hz application loop.
+        if (speaking && GetDeviceState() == kDeviceStateListening &&
+            audio_service_.IsPlaybackIdle()) {
             moji_listening_input_detected_.store(true, std::memory_order_relaxed);
         }
         xEventGroupSetBits(event_group_, MAIN_EVENT_VAD_CHANGE);
@@ -2955,7 +2957,8 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
                 audio_service_.IsPlaybackIdle()) {
                 moji_listening_timeout_pending_ = false;
                 moji_listening_timeout_active_ = true;
-                moji_listening_input_detected_.store(false, std::memory_order_relaxed);
+                // Preserve any VAD edge that arrived after playback drained but
+                // before this once-per-second timer observed the drained queue.
                 clock_ticks_ = 0;
             }
 
