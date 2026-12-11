@@ -2782,7 +2782,7 @@ def patch_wireguard_dependency(repo: Path) -> None:
     for component in ("esphome__wireguard", "esphome__libsodium"):
         if component not in cmake:
             requirement = f"list(APPEND MAIN_PRIV_REQUIRES_EXTRA {component})"
-            cmake = cmake.replace(cmake_anchor, cmake_anchor + "\\n" + requirement, 1)
+            cmake = cmake.replace(cmake_anchor, cmake_anchor + "\n" + requirement, 1)
             changed = True
     if changed:
         cmake_path.write_text(cmake, encoding="utf-8")
