@@ -547,14 +547,10 @@ public:
         }
 
         if (reminders_.size() >= kMaxCustomReminders) {
-            // Evict the oldest disabled or first entry to stay within NVS cap.
-            auto it = std::find_if(reminders_.begin(), reminders_.end(),
-                                   [](const CustomReminder& r) { return !r.enabled; });
-            if (it != reminders_.end()) {
-                reminders_.erase(it);
-            } else {
-                reminders_.erase(reminders_.begin());
+            if (out_err) {
+                *out_err = "Đã đạt giới hạn 10 lời nhắc. Hãy xóa một lời nhắc cũ trước khi tạo thêm.";
             }
+            return false;
         }
 
         rem.id = next_reminder_id_++;
