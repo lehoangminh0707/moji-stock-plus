@@ -35,6 +35,20 @@ Mặc định chọn model **`wn9_alexa`** – câu đánh thức **“Alexa”*
 
 `set_emotion` giữ lại 21 tên cảm xúc được khai báo trong patch. Việc hiển thị từng resource còn phụ thuộc emoji/image/glyph được đóng gói trong asset của firmware; tool báo lỗi nếu resource không tồn tại.
 
+## WireGuard VPN Client (nhánh thử nghiệm)
+
+Nhánh \`feature/moji-wireguard\` bổ sung WireGuard Client tùy chọn cho Moji ESP32-S3. VPN mặc định OFF, không thay đổi default network interface, không tạo task FreeRTOS riêng và không can thiệp AudioService/WakeNet.
+
+- MCP: \`self.wireguard.configure\`, \`self.wireguard.control\`, \`self.wireguard.status\`.
+- Chờ Wi-Fi và system clock đồng bộ trước khi kết nối.
+- Hỗ trợ một peer và một AllowedIP subnet trong bản đầu.
+- Không chấp nhận netmask \`0.0.0.0\` để tránh Full Tunnel.
+- Key được lưu NVS; bật NVS/Flash Encryption khi triển khai thật.
+
+**Giới hạn định tuyến:** ESP WireGuard trên lwIP không có static route CIDR tùy ý. Outbound route được suy ra từ \`address/netmask\`; subnet AllowedIP phải được bao phủ bởi mạng đó. Đọc [WIREGUARD_VI.md](WIREGUARD_VI.md) trước khi cấp cấu hình thật.
+
+Bản này mới có tích hợp mã và patcher; cần clean Docker build, WireGuard handshake, kiểm tra Alexa và thử nghiệm Moji phần cứng trước khi sử dụng production.
+
 ## 2. Yêu cầu máy build
 
 - Docker Engine hoặc Docker Desktop.
