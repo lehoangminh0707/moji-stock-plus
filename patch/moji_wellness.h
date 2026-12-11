@@ -23,7 +23,7 @@ inline constexpr const char* kNvsNs = "moji_well";
 inline constexpr size_t kMaxCustomReminders = 10;
 inline constexpr size_t kMaxPendingAlerts = 16;
 
-enum class AlertKind { None, Break, Water, Move, Eyes, Focus, Custom };
+enum class AlertKind { None, Break, Water, Move, Eyes, Focus, Breathing, Custom };
 enum class BreathPhase { Inhale, Hold, Exhale, Rest };
 
 struct BreathingPattern {
@@ -201,8 +201,13 @@ public:
             return false;
         }
         const bool was_break = (alert_.kind == AlertKind::Break);
+        const int completed_custom_id =
+            (alert_.kind == AlertKind::Custom) ? alert_.source_id : 0;
         alert_ = ActiveAlert{};
         alert_dirty_ = true;
+        if (completed_custom_id > 0) {
+            FinalizeCustomReminderLocked(completed_custom_id);
+        }
         if (was_break) {
             snoozed_ = false;
             ResetBreakCountdownLocked();
@@ -951,9 +956,6 @@ private:
         res->alert_changed = true;
         res->play_alert_sound = true;
         res->alert_toast = alert_.title;
-        if (alert_.kind == AlertKind::Custom && alert_.source_id > 0) {
-            FinalizeCustomReminderLocked(alert_.source_id);
-        }
     }
 
     void TriggerAlertLocked(AlertKind kind, const char* tag, const std::string& title,
@@ -986,7 +988,12 @@ private:
             alert_.remaining_show_sec -= step_sec;
             if (alert_.remaining_show_sec <= 0) {
                 const bool was_break = (alert_.kind == AlertKind::Break);
+                const int completed_custom_id =
+                    (alert_.kind == AlertKind::Custom) ? alert_.source_id : 0;
                 alert_ = ActiveAlert{};
+                if (completed_custom_id > 0) {
+                    FinalizeCustomReminderLocked(completed_custom_id);
+                }
                 res->alert_changed = true;
                 if (was_break) {
                     snoozed_ = false;
@@ -1055,6 +1062,12 @@ private:
         // remain queued and will be delivered after the session.
         if (breathing_active_) return;
 
+        // Display deferred alerts only outside quiet hours.
+        if (quiet) {
+            ActivateNextAlertLocked(res);
+            return;
+        }
+
         if (focus_enabled_ && focus_after_break_sec_ > 0) {
             focus_after_break_sec_ -= step_sec;
             if (focus_after_break_sec_ <= 0) {
@@ -1081,9 +1094,6 @@ private:
                                    "BOOT: Hoãn 5p · Giữ/2x: Bỏ qua", 0xF97316, 120, res);
             }
         }
-
-        // Quiet hours defer all daily wellness alerts. Countdown state is not consumed.
-        if (quiet) return;
 
         if (eyes_enabled_) {
             eyes_rem_sec_ -= step_sec;
