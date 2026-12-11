@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include <esp_wireguard.h>
+
 namespace moji_wireguard {
 
 class WireGuardManager {
@@ -75,8 +77,8 @@ private:
     int64_t last_attempt_seconds_ = 0;
     int64_t last_status_seconds_ = 0;
 
-    struct wireguard_config_storage;
-    wireguard_config_storage* unused_storage_ = nullptr;
+    wireguard_config_t wg_config_{};
+    wireguard_ctx_t wg_context_{};
 };
 
 }  // namespace moji_wireguard
