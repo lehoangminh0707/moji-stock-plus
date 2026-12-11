@@ -910,6 +910,12 @@ private:
     }
 
     void EnqueuePendingAlertLocked(const ActiveAlert& item, bool front = false) {
+        // A custom reminder stays marked pending until it is dismissed/expired.
+        // Do not enqueue a second copy while the first copy is currently visible.
+        if (alert_.active && alert_.kind == item.kind && alert_.title == item.title &&
+            alert_.source_id == item.source_id) {
+            return;
+        }
         for (const auto& queued : pending_alerts_) {
             if (queued.kind == item.kind && queued.title == item.title &&
                 queued.source_id == item.source_id) {
