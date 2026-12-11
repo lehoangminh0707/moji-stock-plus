@@ -1070,11 +1070,8 @@ private:
         // remain queued and will be delivered after the session.
         if (breathing_active_) return;
 
-        // Display deferred alerts only outside quiet hours.
-        if (quiet) {
-            ActivateNextAlertLocked(res);
-            return;
-        }
+        // Quiet hours defer every queued alert; nothing is consumed until quiet ends.
+        if (quiet) return;
 
         if (focus_enabled_ && focus_after_break_sec_ > 0) {
             focus_after_break_sec_ -= step_sec;
