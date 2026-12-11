@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -20,8 +21,9 @@ namespace moji_wellness {
 inline constexpr const char* kTag = "MojiWellness";
 inline constexpr const char* kNvsNs = "moji_well";
 inline constexpr size_t kMaxCustomReminders = 10;
+inline constexpr size_t kMaxPendingAlerts = 16;
 
-enum class AlertKind { None, Break, Water, Move, Eyes, Focus, Custom };
+enum class AlertKind { None, Break, Water, Move, Eyes, Focus, Breathing, Custom };
 enum class BreathPhase { Inhale, Hold, Exhale, Rest };
 
 struct BreathingPattern {
@@ -55,12 +57,17 @@ inline constexpr BreathingPreset kBreathingPresets[] = {
     {"5-5", "Nhóm A · Thở 2 thì (Beginner)", false, {"5-5 Nhịp đều", 5, 0, 5, 0, 5}},
     // Nhóm B – Thở 4 thì (Intermediate)
     {"4-4-4-4", "Nhóm B · Thở 4 thì (Intermediate)", false, {"4-4-4-4 Box Breathing", 4, 4, 4, 4, 5}},
-    {"4-4-6-2", "Nhóm B · Thở 4 thì (Intermediate)", false, {"4-4-6-2 Moji Signature", 4, 4, 6, 2, 5}},
+    {"4-4-6-2", "Nhóm B · Thở 4 thì (Intermediate)", false, {"4-4-6-2 Moji Signature", 4, 4, 6, 2, 8}},
     {"4-2-6-2", "Nhóm B · Thở 4 thì (Intermediate)", false, {"4-2-6-2 Giữ hơi ngắn", 4, 2, 6, 2, 5}},
     // Nhóm Nâng cao (chỉ mở khi người dùng chủ động chọn)
     {"4-7-8", "Nâng cao (chọn chủ động)", true, {"4-7-8 Thư giãn sâu", 4, 7, 8, 0, 4}},
     {"6-2-8-2", "Nâng cao (chọn chủ động)", true, {"6-2-8-2 Thiền sâu", 6, 2, 8, 2, 5}},
     {"6-6-6-6", "Nâng cao (chọn chủ động)", true, {"6-6-6-6 Box Nâng cao", 6, 6, 6, 6, 5}},
+    // Yoga / Pranayama: cues are displayed phase-by-phase; no forced breath holds.
+    {"nadi-shodhana", "Yoga · Pranayama", false, {"Nadi Shodhana · Thở luân phiên", 4, 0, 4, 0, 6}},
+    {"ujjayi", "Yoga · Pranayama", false, {"Ujjayi · Thở đại dương", 4, 0, 6, 0, 6}},
+    {"bhramari", "Yoga · Pranayama", false, {"Bhramari · Thở tiếng ong", 4, 0, 6, 0, 6}},
+    {"dirga", "Yoga · Pranayama", false, {"Dirga · Thở ba phần", 4, 0, 6, 0, 6}},
 };
 
 struct ActiveAlert {
@@ -72,13 +79,14 @@ struct ActiveAlert {
     std::string hint;
     uint32_t accent_hex = 0x38BDF8;
     int remaining_show_sec = 0;
+    int source_id = 0;
 };
 
 struct BreathingSnapshot {
     bool active = false;
     BreathPhase phase = BreathPhase::Inhale;
     int cycle_index = 1;
-    int cycles_total = 5;
+    int cycles_total = 8;
     int phase_elapsed_ms = 0;
     int phase_duration_ms = 4000;
     const char* phase_label = "HÍT VÀO";
@@ -102,6 +110,8 @@ struct CustomReminder {
     int delay_sec = 0;
     int64_t target_epoch = 0;
     int last_fired_ymd = 0;
+    bool pending = false;
+    int pending_ymd = 0;
     std::string title;
 };
 
@@ -191,8 +201,13 @@ public:
             return false;
         }
         const bool was_break = (alert_.kind == AlertKind::Break);
+        const int completed_custom_id =
+            (alert_.kind == AlertKind::Custom) ? alert_.source_id : 0;
         alert_ = ActiveAlert{};
         alert_dirty_ = true;
+        if (completed_custom_id > 0) {
+            FinalizeCustomReminderLocked(completed_custom_id);
+        }
         if (was_break) {
             snoozed_ = false;
             ResetBreakCountdownLocked();
@@ -333,18 +348,15 @@ public:
                 out += ":\n";
                 cur_group = p.group;
             }
-            char line[96];
-            std::snprintf(line, sizeof(line), "- %s (%u-%u-%u-%u, mặc định %u chu kỳ)\n",
-                          p.pattern.name,
-                          static_cast<unsigned>(p.pattern.inhale_seconds),
-                          static_cast<unsigned>(p.pattern.hold_after_inhale),
-                          static_cast<unsigned>(p.pattern.exhale_seconds),
-                          static_cast<unsigned>(p.pattern.hold_after_exhale),
+            const std::string ratio = FormatRatio(p.pattern);
+            char line[144];
+            std::snprintf(line, sizeof(line), "- %s (%s, mặc định %u chu kỳ)\n",
+                          p.pattern.name, ratio.c_str(),
                           static_cast<unsigned>(p.pattern.cycles));
             out += line;
         }
         if (!include_advanced) {
-            out += "Các tỷ lệ nâng cao (4-7-8, 6-2-8-2, tự cấu hình) chỉ mở khi bạn chủ động chọn.";
+            out += "Các tỷ lệ nâng cao (4-7-8, 6-2-8-2, 6-6-6-6 và tỷ lệ tự cấu hình) chỉ mở khi bạn chủ động chọn.";
         }
         return out;
     }
@@ -451,6 +463,10 @@ public:
             eyes_enabled_ = enabled;
             if (interval_minutes > 0) eyes_interval_min_ = std::clamp(interval_minutes, 10, 180);
             eyes_rem_sec_ = eyes_interval_min_ * 60;
+        } else if (t == "breathing" || t == "breath") {
+            breathing_reminder_enabled_ = enabled;
+            if (interval_minutes > 0) breathing_interval_min_ = std::clamp(interval_minutes, 15, 240);
+            breathing_rem_sec_ = breathing_interval_min_ * 60;
         } else if (t == "focus") {
             focus_enabled_ = enabled;
             if (!focus_enabled_) focus_after_break_sec_ = -1;
@@ -462,11 +478,13 @@ public:
             water_enabled_ = enabled;
             move_enabled_ = enabled;
             eyes_enabled_ = enabled;
+            breathing_reminder_enabled_ = enabled;
             focus_enabled_ = enabled;
             if (enabled) {
                 water_rem_sec_ = water_interval_min_ * 60;
                 move_rem_sec_ = move_interval_min_ * 60 + 180;
                 eyes_rem_sec_ = eyes_interval_min_ * 60 + 60;
+                breathing_rem_sec_ = breathing_interval_min_ * 60 + 120;
             }
         } else {
             return false;
@@ -509,7 +527,9 @@ public:
                 localtime_r(&now, &local);
                 const int now_min = local.tm_hour * 60 + local.tm_min;
                 const int target_min = hh * 60 + mm;
-                if (target_min == now_min) {
+                // A clock reminder created after its target time starts tomorrow,
+                // rather than firing immediately because today's minute has passed.
+                if (target_min <= now_min) {
                     rem.last_fired_ymd = (local.tm_year + 1900) * 10000 +
                                          (local.tm_mon + 1) * 100 + local.tm_mday;
                 }
@@ -527,14 +547,10 @@ public:
         }
 
         if (reminders_.size() >= kMaxCustomReminders) {
-            // Evict the oldest disabled or first entry to stay within NVS cap.
-            auto it = std::find_if(reminders_.begin(), reminders_.end(),
-                                   [](const CustomReminder& r) { return !r.enabled; });
-            if (it != reminders_.end()) {
-                reminders_.erase(it);
-            } else {
-                reminders_.erase(reminders_.begin());
+            if (out_err) {
+                *out_err = "Đã đạt giới hạn 10 lời nhắc. Hãy xóa một lời nhắc cũ trước khi tạo thêm.";
             }
+            return false;
         }
 
         rem.id = next_reminder_id_++;
@@ -554,6 +570,16 @@ public:
             std::remove_if(reminders_.begin(), reminders_.end(),
                            [id](const CustomReminder& r) { return r.id == id; }),
             reminders_.end());
+        pending_alerts_.erase(
+            std::remove_if(pending_alerts_.begin(), pending_alerts_.end(),
+                           [id](const ActiveAlert& a) {
+                               return a.kind == AlertKind::Custom && a.source_id == id;
+                           }),
+            pending_alerts_.end());
+        if (alert_.active && alert_.kind == AlertKind::Custom && alert_.source_id == id) {
+            alert_ = ActiveAlert{};
+            alert_dirty_ = true;
+        }
         if (reminders_.size() == prev) {
             return false;
         }
@@ -565,6 +591,14 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         EnsureInitLocked();
         reminders_.clear();
+        pending_alerts_.erase(
+            std::remove_if(pending_alerts_.begin(), pending_alerts_.end(),
+                           [](const ActiveAlert& a) { return a.kind == AlertKind::Custom; }),
+            pending_alerts_.end());
+        if (alert_.active && alert_.kind == AlertKind::Custom) {
+            alert_ = ActiveAlert{};
+            alert_dirty_ = true;
+        }
         SaveRemindersLocked();
     }
 
@@ -575,6 +609,7 @@ public:
         std::snprintf(buf, sizeof(buf),
                       "Break: %s (%dm, left %dm%02ds%s)\n"
                       "Daily: water=%s(%dm), move=%s(%dm), eyes=%s(%dm), focus=%s\n"
+                      "Breath reminder: %s (%dm)\n"
                       "Quiet: %s (%02d:00-%02d:00)\n",
                       break_enabled_ ? "on" : "off", break_interval_min_,
                       std::max(0, break_rem_sec_ / 60), std::max(0, break_rem_sec_ % 60),
@@ -583,6 +618,7 @@ public:
                       move_enabled_ ? "on" : "off", move_interval_min_,
                       eyes_enabled_ ? "on" : "off", eyes_interval_min_,
                       focus_enabled_ ? "on" : "off",
+                      breathing_reminder_enabled_ ? "on" : "off", breathing_interval_min_,
                       quiet_enabled_ ? "on" : "off", quiet_start_hour_, quiet_end_hour_);
         out = buf;
         out += "Breathing: ";
@@ -598,17 +634,24 @@ public:
             out += "Custom reminders:\n";
             for (const auto& r : reminders_) {
                 if (r.is_clock_time) {
-                    std::snprintf(buf, sizeof(buf), "#%d [%02d:%02d%s] ",
+                    std::snprintf(buf, sizeof(buf), "#%d [%02d:%02d%s%s] ",
                                   r.id, r.hour, r.minute,
-                                  r.repeat_daily ? " daily" : "");
+                                  r.repeat_daily ? " daily" : "",
+                                  r.pending ? " pending" : "");
                 } else {
-                    std::snprintf(buf, sizeof(buf), "#%d [in %dm] ",
-                                  r.id, std::max(1, (r.delay_sec + 59) / 60));
+                    std::snprintf(buf, sizeof(buf), "#%d [in %dm%s%s] ",
+                                  r.id, std::max(0, (r.delay_sec + 59) / 60),
+                                  r.repeat_daily ? " daily" : "",
+                                  r.pending ? " pending" : "");
                 }
                 out += buf;
                 out += r.title;
                 out += "\n";
             }
+        }
+        if (!pending_alerts_.empty()) {
+            out += "Deferred alerts: ";
+            out += std::to_string(pending_alerts_.size());
         }
         return out;
     }
@@ -665,22 +708,32 @@ public:
         s.mode_label = active_pattern_.IsTwoPhase()
                            ? "Thở 2 thì"
                            : (active_pattern_.IsFourPhase() ? "Thở 4 thì" : "Thở tùy chỉnh");
+        if (active_pattern_name_.find("Nadi Shodhana") != std::string::npos ||
+            active_pattern_name_.find("Ujjayi") != std::string::npos ||
+            active_pattern_name_.find("Bhramari") != std::string::npos ||
+            active_pattern_name_.find("Dirga") != std::string::npos) {
+            s.mode_label = "Yoga · Pranayama";
+        }
         s.pattern_name = active_pattern_name_;
         s.ratio_text = FormatRatio(active_pattern_);
+        const bool nadi = active_pattern_name_.find("Nadi Shodhana") != std::string::npos;
+        const bool ujjayi = active_pattern_name_.find("Ujjayi") != std::string::npos;
+        const bool bhramari = active_pattern_name_.find("Bhramari") != std::string::npos;
+        const bool dirga = active_pattern_name_.find("Dirga") != std::string::npos;
         switch (breathing_phase_) {
             case BreathPhase::Inhale:
                 s.phase_label = "HÍT VÀO";
-                s.phase_hint = "Hít sâu chậm qua mũi";
+                s.phase_hint = "Hít vào nhẹ nhàng qua mũi";
                 s.accent_hex = 0x34D399;
                 break;
             case BreathPhase::Hold:
                 s.phase_label = "GIỮ HƠI";
-                s.phase_hint = "Thả lỏng vai, giữ nhịp";
+                s.phase_hint = "Thả lỏng vai, không gồng người";
                 s.accent_hex = 0xFBBF24;
                 break;
             case BreathPhase::Exhale:
                 s.phase_label = "THỞ RA";
-                s.phase_hint = "Thở ra chậm đều qua miệng";
+                s.phase_hint = "Thở ra chậm và đều";
                 s.accent_hex = 0x38BDF8;
                 break;
             case BreathPhase::Rest:
@@ -688,6 +741,32 @@ public:
                 s.phase_hint = "Thư giãn trước chu kỳ mới";
                 s.accent_hex = 0xA78BFA;
                 break;
+        }
+        if (nadi && (breathing_phase_ == BreathPhase::Inhale ||
+                     breathing_phase_ == BreathPhase::Exhale)) {
+            const bool inhale_left = (breathing_cycle_idx_ % 2) == 1;
+            if (breathing_phase_ == BreathPhase::Inhale) {
+                s.phase_label = inhale_left ? "HÍT MŨI TRÁI" : "HÍT MŨI PHẢI";
+                s.phase_hint = inhale_left
+                    ? "Bịt nhẹ mũi phải, hít chậm bằng mũi trái"
+                    : "Bịt nhẹ mũi trái, hít chậm bằng mũi phải";
+            } else {
+                s.phase_label = inhale_left ? "THỞ MŨI PHẢI" : "THỞ MŨI TRÁI";
+                s.phase_hint = inhale_left
+                    ? "Đổi bên: thở ra chậm bằng mũi phải"
+                    : "Đổi bên: thở ra chậm bằng mũi trái";
+            }
+        } else if (ujjayi) {
+            s.phase_hint = breathing_phase_ == BreathPhase::Inhale
+                ? "Hít qua mũi, khép nhẹ thanh môn tạo tiếng sóng êm"
+                : "Thở qua mũi chậm, giữ tiếng thở êm và không gắng sức";
+        } else if (bhramari && breathing_phase_ == BreathPhase::Exhale) {
+            s.phase_label = "NGÂN TIẾNG ONG";
+            s.phase_hint = "Khép môi, thở ra và ngân nhẹ âm “mmm”";
+        } else if (dirga) {
+            s.phase_hint = breathing_phase_ == BreathPhase::Inhale
+                ? "Hít theo 3 phần: bụng → lồng ngực → ngực trên"
+                : "Thở ra: ngực trên → lồng ngực → bụng";
         }
         return s;
     }
@@ -719,6 +798,12 @@ private:
     void StartBreathingPatternLocked(const BreathingPattern& pattern, bool with_sound,
                                      bool save_preference) {
         active_pattern_ = SanitizePattern(pattern, "", &active_pattern_name_);
+        // Nadi Shodhana alternates left/right nostrils; one complete round is two cycles.
+        if (active_pattern_name_.find("Nadi Shodhana") != std::string::npos &&
+            (active_pattern_.cycles % 2) != 0) {
+            active_pattern_.cycles = static_cast<uint8_t>(
+                std::min<int>(20, static_cast<int>(active_pattern_.cycles) + 1));
+        }
         breathing_active_ = true;
         breathing_sound_ = with_sound;
         breathing_cycles_total_ = active_pattern_.cycles;
@@ -729,11 +814,15 @@ private:
         if (save_preference) {
             SaveBreathingPatternLocked();
         }
-        // Pause any lower-priority popup while actively breathing.
-        if (alert_.active) {
+        // Pause the visible alert and restore it after the breathing session.
+        if (alert_.active && pending_alerts_.size() < kMaxPendingAlerts) {
+            ActiveAlert paused = alert_;
             alert_ = ActiveAlert{};
+            EnqueuePendingAlertLocked(paused, true);
             alert_dirty_ = true;
         }
+        // If the queue is full, keep the active alert in place; the breathing
+        // overlay takes visual priority and the alert remains available afterward.
     }
 
     static int PhaseDurationMs(const BreathingPattern& pat, BreathPhase p) {
@@ -757,42 +846,52 @@ private:
     }
 
     void UpdateBreathingLocked(int64_t now_us, TickResult* res) {
-        const int dur_ms = PhaseDurationMs(active_pattern_, breathing_phase_);
-        const int elapsed_ms = static_cast<int>((now_us - breathing_phase_start_us_) / 1000LL);
-        if (!breathing_phase_announced_) {
-            breathing_phase_announced_ = true;
-            if (breathing_sound_) res->play_phase_sound = true;
-        }
-        if (elapsed_ms < dur_ms) {
-            return;
-        }
-
-        // Advance phase cyclically and skip any 0-second holds so 2-phase and 4-phase share one engine.
-        BreathPhase candidate = breathing_phase_;
-        for (int step = 0; step < 4; ++step) {
-            candidate = NextRawPhase(candidate);
-            if (candidate == BreathPhase::Inhale) {
-                if (breathing_cycle_idx_ >= breathing_cycles_total_) {
-                    breathing_active_ = false;
-                    res->breathing_just_finished = true;
-                    if (breathing_sound_) res->play_complete_sound = true;
-                    const std::string ratio = FormatRatio(active_pattern_);
-                    char msg[96];
-                    std::snprintf(msg, sizeof(msg), "Hoàn thành %d chu kỳ (%s)!",
-                                  breathing_cycles_total_, ratio.c_str());
-                    res->completion_toast = msg;
-                    return;
-                }
-                ++breathing_cycle_idx_;
+        while (breathing_active_) {
+            const int dur_ms = PhaseDurationMs(active_pattern_, breathing_phase_);
+            if (dur_ms <= 0) {
+                // Defensive fallback: zero-length stages are skipped by the transition loop.
+                breathing_phase_ = NextRawPhase(breathing_phase_);
+                breathing_phase_start_us_ = now_us;
+                breathing_phase_announced_ = false;
+                continue;
             }
-            if (PhaseDurationMs(active_pattern_, candidate) > 0) {
+            const int64_t elapsed_us = now_us - breathing_phase_start_us_;
+            if (elapsed_us < static_cast<int64_t>(dur_ms) * 1000LL) {
                 break;
             }
+
+            // Preserve the original phase boundary so a delayed Tick does not stretch the session.
+            breathing_phase_start_us_ += static_cast<int64_t>(dur_ms) * 1000LL;
+            BreathPhase candidate = breathing_phase_;
+            for (int step = 0; step < 4; ++step) {
+                candidate = NextRawPhase(candidate);
+                if (candidate == BreathPhase::Inhale) {
+                    if (breathing_cycle_idx_ >= breathing_cycles_total_) {
+                        breathing_active_ = false;
+                        res->breathing_just_finished = true;
+                        if (breathing_sound_) res->play_complete_sound = true;
+                        const std::string ratio = FormatRatio(active_pattern_);
+                        char msg[112];
+                        std::snprintf(msg, sizeof(msg), "Hoàn thành %d chu kỳ (%s)!",
+                                      breathing_cycles_total_, ratio.c_str());
+                        res->completion_toast = msg;
+                        return;
+                    }
+                    ++breathing_cycle_idx_;
+                }
+                if (PhaseDurationMs(active_pattern_, candidate) > 0) {
+                    break;
+                }
+            }
+            breathing_phase_ = candidate;
+            breathing_phase_announced_ = false;
         }
-        breathing_phase_ = candidate;
-        breathing_phase_start_us_ = now_us;
-        if (breathing_sound_) {
-            res->play_phase_sound = true;
+
+        if (!breathing_phase_announced_) {
+            breathing_phase_announced_ = true;
+            if (breathing_sound_ && breathing_phase_ == BreathPhase::Inhale) {
+                res->play_phase_sound = true;
+            }
         }
     }
 
@@ -810,23 +909,86 @@ private:
         return (h >= quiet_start_hour_ && h < quiet_end_hour_);
     }
 
-    void TriggerAlertLocked(AlertKind kind, const char* tag, const std::string& title,
-                            const std::string& body, const char* hint,
-                            uint32_t accent_hex, int show_sec, TickResult* res) {
-        if (breathing_active_) {
+    void EnqueuePendingAlertLocked(const ActiveAlert& item, bool front = false) {
+        // A custom reminder stays marked pending until it is dismissed/expired.
+        // Do not enqueue a second copy while the first copy is currently visible.
+        if (alert_.active && alert_.kind == item.kind && alert_.title == item.title &&
+            alert_.source_id == item.source_id) {
             return;
         }
-        alert_.active = true;
-        alert_.kind = kind;
-        alert_.tag = tag;
-        alert_.title = title;
-        alert_.body = body;
-        alert_.hint = hint;
-        alert_.accent_hex = accent_hex;
-        alert_.remaining_show_sec = show_sec;
+        for (const auto& queued : pending_alerts_) {
+            if (queued.kind == item.kind && queued.title == item.title &&
+                queued.source_id == item.source_id) {
+                return;
+            }
+        }
+        if (pending_alerts_.size() >= kMaxPendingAlerts) {
+            ESP_LOGW(kTag, "Pending reminder queue is full; keeping custom reminders pending for retry");
+            return;
+        }
+        if (front) pending_alerts_.push_front(item);
+        else pending_alerts_.push_back(item);
+    }
+
+    void FinalizeCustomReminderLocked(int id) {
+        if (id <= 0) return;
+        auto it = std::find_if(reminders_.begin(), reminders_.end(),
+                               [id](const CustomReminder& r) { return r.id == id; });
+        if (it == reminders_.end() || !it->pending) return;
+        if (it->repeat_daily) {
+            it->pending = false;
+            if (it->is_clock_time) {
+                const std::time_t now = std::time(nullptr);
+                if (now >= 1700000000) {
+                    std::tm local{};
+                    localtime_r(&now, &local);
+                    it->last_fired_ymd = (local.tm_year + 1900) * 10000 +
+                                         (local.tm_mon + 1) * 100 + local.tm_mday;
+                } else {
+                    it->last_fired_ymd = it->pending_ymd;
+                }
+            } else {
+                const std::time_t now = std::time(nullptr);
+                it->target_epoch = (now >= 1700000000)
+                    ? static_cast<int64_t>(now) + 24 * 60 * 60 : 0;
+                it->delay_sec = 24 * 60 * 60;
+            }
+            it->pending_ymd = 0;
+        } else {
+            reminders_.erase(it);
+        }
+        SaveRemindersLocked();
+    }
+
+    void ActivateNextAlertLocked(TickResult* res) {
+        if (alert_.active || breathing_active_ || pending_alerts_.empty()) return;
+        alert_ = std::move(pending_alerts_.front());
+        pending_alerts_.pop_front();
+        alert_dirty_ = false;
         res->alert_changed = true;
         res->play_alert_sound = true;
-        res->alert_toast = title;
+        res->alert_toast = alert_.title;
+    }
+
+    void TriggerAlertLocked(AlertKind kind, const char* tag, const std::string& title,
+                            const std::string& body, const char* hint,
+                            uint32_t accent_hex, int show_sec, TickResult* res,
+                            int source_id = 0) {
+        ActiveAlert item;
+        item.active = true;
+        item.kind = kind;
+        item.tag = tag;
+        item.title = title;
+        item.body = body;
+        item.hint = hint;
+        item.accent_hex = accent_hex;
+        item.remaining_show_sec = show_sec;
+        item.source_id = source_id;
+        if (alert_.active && alert_.kind == kind && alert_.title == title &&
+            alert_.source_id == source_id) {
+            return;
+        }
+        EnqueuePendingAlertLocked(item);
     }
 
     void ResetBreakCountdownLocked() {
@@ -838,14 +1000,17 @@ private:
             alert_.remaining_show_sec -= step_sec;
             if (alert_.remaining_show_sec <= 0) {
                 const bool was_break = (alert_.kind == AlertKind::Break);
+                const int completed_custom_id =
+                    (alert_.kind == AlertKind::Custom) ? alert_.source_id : 0;
                 alert_ = ActiveAlert{};
+                if (completed_custom_id > 0) {
+                    FinalizeCustomReminderLocked(completed_custom_id);
+                }
                 res->alert_changed = true;
                 if (was_break) {
                     snoozed_ = false;
                     ResetBreakCountdownLocked();
-                    if (focus_enabled_) {
-                        focus_after_break_sec_ = 5 * 60;
-                    }
+                    if (focus_enabled_) focus_after_break_sec_ = 5 * 60;
                 }
             }
         }
@@ -854,120 +1019,99 @@ private:
         std::tm local{};
         bool has_time = false;
         int ymd = 0;
+        int now_minute = -1;
         if (now >= 1700000000) {
             localtime_r(&now, &local);
             has_time = true;
             ymd = (local.tm_year + 1900) * 10000 + (local.tm_mon + 1) * 100 + local.tm_mday;
+            now_minute = local.tm_hour * 60 + local.tm_min;
         }
         const bool quiet = IsQuietHourLocked(now, has_time ? &local : nullptr);
 
-        // 1. Custom Voice Reminders (always evaluated, even during quiet hours)
+        // Custom reminders: catch missed clock minutes, persist their pending state, and
+        // do not consume one-shot reminders until the alert is actually shown.
         bool reminders_modified = false;
-        for (size_t i = 0; i < reminders_.size();) {
+        for (size_t i = 0; i < reminders_.size(); ++i) {
             auto& r = reminders_[i];
-            if (!r.enabled) {
-                ++i;
-                continue;
-            }
-            bool fire = false;
-            if (r.is_clock_time) {
-                if (has_time && local.tm_hour == r.hour && local.tm_min == r.minute &&
-                    r.last_fired_ymd != ymd) {
-                    if (r.target_epoch <= 0 || static_cast<int64_t>(now) >= r.target_epoch - 60) {
-                        fire = true;
-                        r.last_fired_ymd = ymd;
-                        r.target_epoch = 0;
-                        reminders_modified = true;
-                    }
-                }
-            } else {
-                if (has_time && r.target_epoch > 0) {
-                    if (static_cast<int64_t>(now) >= r.target_epoch) {
-                        fire = true;
-                    }
+            if (!r.enabled) continue;
+
+            if (!r.pending) {
+                bool due = false;
+                if (r.is_clock_time) {
+                    const int target_minute = r.hour * 60 + r.minute;
+                    due = has_time && r.last_fired_ymd != ymd && now_minute >= target_minute;
+                } else if (r.target_epoch > 0) {
+                    due = has_time && static_cast<int64_t>(now) >= r.target_epoch;
                 } else {
-                    r.delay_sec -= step_sec;
-                    if (r.delay_sec <= 0) {
-                        fire = true;
-                    }
+                    r.delay_sec = std::max(0, r.delay_sec - step_sec);
+                    due = r.delay_sec <= 0;
+                }
+
+                if (due) {
+                    r.pending = true;
+                    r.pending_ymd = has_time ? ymd : 0;
+                    reminders_modified = true;
                 }
             }
 
-            if (fire && !breathing_active_) {
-                char time_note[48];
-                if (has_time) {
-                    std::snprintf(time_note, sizeof(time_note), "Lúc %02d:%02d · Giờ VN",
-                                  local.tm_hour, local.tm_min);
+            if (r.pending) {
+                char time_note[64];
+                if (r.is_clock_time) {
+                    std::snprintf(time_note, sizeof(time_note), "Lịch %02d:%02d · giờ thiết bị",
+                                  r.hour, r.minute);
+                } else if (has_time) {
+                    std::snprintf(time_note, sizeof(time_note), "Đã đến thời điểm nhắc");
                 } else {
-                    std::snprintf(time_note, sizeof(time_note), "Lời nhắc bằng giọng nói");
+                    std::snprintf(time_note, sizeof(time_note), "Bộ đếm trên thiết bị đã hết");
                 }
                 TriggerAlertLocked(AlertKind::Custom, "LỜI NHẮC", r.title, time_note,
-                                   "Nhấn BOOT để đóng", 0xFBBF24, 60, res);
-                if (!r.repeat_daily) {
-                    reminders_.erase(reminders_.begin() + static_cast<ptrdiff_t>(i));
-                    reminders_modified = true;
-                    continue;
-                }
+                                   "Nhấn BOOT để đóng", 0xFBBF24, 60, res, r.id);
             }
-            ++i;
         }
-        if (reminders_modified) {
-            SaveRemindersLocked();
-        }
+        if (reminders_modified) SaveRemindersLocked();
 
-        if (breathing_active_) {
-            return;
-        }
+        // A running breathing session pauses lower-priority countdowns. Custom items above
+        // remain queued and will be delivered after the session.
+        if (breathing_active_) return;
 
-        // 2. Focus after break countdown (still fires if break reminder was active)
+        // Quiet hours defer every queued alert; nothing is consumed until quiet ends.
+        if (quiet) return;
+
         if (focus_enabled_ && focus_after_break_sec_ > 0) {
             focus_after_break_sec_ -= step_sec;
             if (focus_after_break_sec_ <= 0) {
                 focus_after_break_sec_ = -1;
-                if (!alert_.active) {
-                    TriggerAlertLocked(AlertKind::Focus, "TẬP TRUNG",
-                                       "Quay lại làm việc",
-                                       "Hết 5 phút nghỉ ngơi · Bắt đầu nhịp mới!",
-                                       "Nhấn BOOT để đóng", 0x34D399, 45, res);
-                }
+                TriggerAlertLocked(AlertKind::Focus, "TẬP TRUNG",
+                                   "Quay lại làm việc",
+                                   "Hết 5 phút nghỉ ngơi · Bắt đầu nhịp mới!",
+                                   "Nhấn BOOT để đóng", 0x34D399, 45, res);
             }
         }
 
-        // 3. Smart Break Reminder (explicitly enabled break cycles run even late at night)
+        // Smart break remains counted while quiet; its alert is deferred by the queue.
         if (break_enabled_) {
             break_rem_sec_ -= step_sec;
             if (break_rem_sec_ <= 0) {
-                if (!alert_.active) {
-                    char msg[96];
-                    std::snprintf(msg, sizeof(msg),
-                                  "Bạn đã làm việc %d phút · Hãy thư giãn 5 phút!",
-                                  snoozed_ ? 5 : break_interval_min_);
-                    snoozed_ = false;
-                    ResetBreakCountdownLocked();
-                    TriggerAlertLocked(AlertKind::Break, "NGHỈ NGƠI",
-                                       "Đến giờ nghỉ giải lao", msg,
-                                       "BOOT: Hoãn 5p · Giữ/2x: Bỏ qua", 0xF97316, 120, res);
-                } else {
-                    break_rem_sec_ = 30;
-                }
+                char msg[96];
+                std::snprintf(msg, sizeof(msg),
+                              "Bạn đã làm việc %d phút · Hãy thư giãn 5 phút!",
+                              snoozed_ ? 5 : break_interval_min_);
+                snoozed_ = false;
+                ResetBreakCountdownLocked();
+                TriggerAlertLocked(AlertKind::Break, "NGHỈ NGƠI",
+                                   "Đến giờ nghỉ giải lao", msg,
+                                   "BOOT: Hoãn 5p · Giữ/2x: Bỏ qua", 0xF97316, 120, res);
             }
         }
 
-        if (quiet) {
-            return;
-        }
-
-        // 4. Daily Wellness Reminders (Water, Move, Eyes, Fixed Focus slots)
         if (eyes_enabled_) {
             eyes_rem_sec_ -= step_sec;
             if (eyes_rem_sec_ <= 0) {
                 eyes_rem_sec_ = eyes_interval_min_ * 60;
-                if (!alert_.active) {
-                    TriggerAlertLocked(AlertKind::Eyes, "THƯ GIÃN MẮT",
-                                       "Nhìn xa 20 giây",
-                                       "Quy tắc 20-20-20 · Chớp mắt đều giảm mỏi",
-                                       "Nhấn BOOT để đóng", 0x38BDF8, 45, res);
-                }
+                TriggerAlertLocked(AlertKind::Eyes, "THƯ GIÃN MẮT",
+                                   "Nhìn xa 20 giây",
+                                   "Quy tắc 20-20-20 · Chớp mắt đều giảm mỏi",
+                                   "Nhấn BOOT để đóng", 0x38BDF8, 45, res);
             }
         }
 
@@ -975,12 +1119,10 @@ private:
             move_rem_sec_ -= step_sec;
             if (move_rem_sec_ <= 0) {
                 move_rem_sec_ = move_interval_min_ * 60;
-                if (!alert_.active) {
-                    TriggerAlertLocked(AlertKind::Move, "VẬN ĐỘNG",
-                                       "Đứng dậy vươn vai",
-                                       "Đi lại 1–2 phút và xoay nhẹ cổ vai gáy",
-                                       "Nhấn BOOT để đóng", 0xA78BFA, 45, res);
-                }
+                TriggerAlertLocked(AlertKind::Move, "VẬN ĐỘNG",
+                                   "Đứng dậy vươn vai",
+                                   "Đi lại 1–2 phút và xoay nhẹ cổ vai gáy",
+                                   "Nhấn BOOT để đóng", 0xA78BFA, 45, res);
             }
         }
 
@@ -988,19 +1130,28 @@ private:
             water_rem_sec_ -= step_sec;
             if (water_rem_sec_ <= 0) {
                 water_rem_sec_ = water_interval_min_ * 60;
-                if (!alert_.active) {
-                    TriggerAlertLocked(AlertKind::Water, "UỐNG NƯỚC",
-                                       "Bổ sung nước ngay",
-                                       "Uống 1 ngụm nước lọc giúp tỉnh táo hơn",
-                                       "Nhấn BOOT để đóng", 0x06B6D4, 45, res);
-                }
+                TriggerAlertLocked(AlertKind::Water, "UỐNG NƯỚC",
+                                   "Bổ sung nước ngay",
+                                   "Uống 1 ngụm nước lọc giúp tỉnh táo hơn",
+                                   "Nhấn BOOT để đóng", 0x06B6D4, 45, res);
+            }
+        }
+
+        if (breathing_reminder_enabled_) {
+            breathing_rem_sec_ -= step_sec;
+            if (breathing_rem_sec_ <= 0) {
+                breathing_rem_sec_ = breathing_interval_min_ * 60;
+                TriggerAlertLocked(AlertKind::Breathing, "BREATHING COACH",
+                                   "Nghỉ 2 phút để điều hòa nhịp thở",
+                                   "Ngồi thoải mái và thở nhẹ theo hướng dẫn Moji",
+                                   "Giữ BOOT để bắt đầu bài thở", 0x34D399, 60, res);
             }
         }
 
         if (focus_enabled_ && has_time && local.tm_min == 30 &&
             (local.tm_hour == 8 || local.tm_hour == 13)) {
             const int slot_key = ymd * 100 + local.tm_hour;
-            if (last_daily_focus_slot_ != slot_key && !alert_.active) {
+            if (last_daily_focus_slot_ != slot_key) {
                 last_daily_focus_slot_ = slot_key;
                 TriggerAlertLocked(AlertKind::Focus, "TẬP TRUNG",
                                    "Bắt đầu phiên tập trung",
@@ -1009,6 +1160,8 @@ private:
                                    "Nhấn BOOT để đóng", 0x34D399, 45, res);
             }
         }
+
+        ActivateNextAlertLocked(res);
     }
 
     static std::string ToLowerAscii(std::string s) {
@@ -1043,11 +1196,14 @@ private:
         const std::string cfg = settings.GetString("cfg", "");
         if (!cfg.empty()) {
             int b_en = 1, b_min = 30, w_en = 1, w_min = 90;
-            int m_en = 1, m_min = 60, e_en = 1, e_min = 30;
-            int f_en = 1, q_en = 1, q_s = 22, q_e = 7, next_id = 1;
-            if (std::sscanf(cfg.c_str(), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
-                            &b_en, &b_min, &w_en, &w_min, &m_en, &m_min,
-                            &e_en, &e_min, &f_en, &q_en, &q_s, &q_e, &next_id) == 13) {
+            int m_en = 1, m_min = 60, e_en = 1, e_min = 15;
+            int f_en = 1, q_en = 1, q_s = 22, q_e = 8, next_id = 1;
+            int br_en = 0, br_min = 60;
+            const int parsed = std::sscanf(
+                cfg.c_str(), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+                &b_en, &b_min, &w_en, &w_min, &m_en, &m_min, &e_en, &e_min,
+                &f_en, &q_en, &q_s, &q_e, &next_id, &br_en, &br_min);
+            if (parsed >= 13) {
                 break_enabled_ = (b_en != 0);
                 break_interval_min_ = NormalizeBreakInterval(b_min);
                 water_enabled_ = (w_en != 0);
@@ -1061,6 +1217,10 @@ private:
                 quiet_start_hour_ = std::clamp(q_s, 0, 23);
                 quiet_end_hour_ = std::clamp(q_e, 0, 23);
                 next_reminder_id_ = std::clamp(next_id, 1, 9999);
+                if (parsed >= 15) {
+                    breathing_reminder_enabled_ = (br_en != 0);
+                    breathing_interval_min_ = std::clamp(br_min, 15, 240);
+                }
             }
         }
 
@@ -1072,11 +1232,23 @@ private:
             if (raw.empty()) continue;
             CustomReminder r;
             int id = 0, en = 1, rep = 0, clk = 0, hh = 0, mm = 0, dly = 0, ymd = 0;
+            int pending = 0, pending_ymd = 0, consumed = 0;
             long long ep = 0;
-            int consumed = 0;
-            if (std::sscanf(raw.c_str(), "%d|%d|%d|%d|%d|%d|%d|%lld|%d|%n",
-                            &id, &en, &rep, &clk, &hh, &mm, &dly, &ep, &ymd, &consumed) >= 9 &&
-                consumed > 0 && static_cast<size_t>(consumed) <= raw.size()) {
+            int parsed = 0;
+            if (raw.rfind("v2|", 0) == 0) {
+                const std::string payload = raw.substr(3);
+                parsed = std::sscanf(payload.c_str(),
+                    "%d|%d|%d|%d|%d|%d|%d|%lld|%d|%d|%d|%n",
+                    &id, &en, &rep, &clk, &hh, &mm, &dly, &ep, &ymd,
+                    &pending, &pending_ymd, &consumed);
+            } else {
+                parsed = std::sscanf(raw.c_str(),
+                    "%d|%d|%d|%d|%d|%d|%d|%lld|%d|%n",
+                    &id, &en, &rep, &clk, &hh, &mm, &dly, &ep, &ymd, &consumed);
+            }
+            const size_t payload_offset = raw.rfind("v2|", 0) == 0 ? 3 : 0;
+            if (parsed >= (raw.rfind("v2|", 0) == 0 ? 11 : 9) &&
+                consumed > 0 && static_cast<size_t>(consumed) <= raw.size() - payload_offset) {
                 r.id = id;
                 r.enabled = (en != 0);
                 r.repeat_daily = (rep != 0);
@@ -1086,14 +1258,16 @@ private:
                 r.delay_sec = std::max(0, dly);
                 r.target_epoch = static_cast<int64_t>(ep);
                 r.last_fired_ymd = ymd;
-                r.title = raw.substr(static_cast<size_t>(consumed));
+                r.pending = (pending != 0);
+                r.pending_ymd = pending_ymd;
+                r.title = raw.substr(payload_offset + static_cast<size_t>(consumed));
                 reminders_.push_back(std::move(r));
             }
         }
 
         const std::string bpat = settings.GetString("b_pat", "");
         if (!bpat.empty()) {
-            int inh = 4, h1 = 4, exh = 6, h2 = 2, cyc = 5, consumed = 0;
+            int inh = 4, h1 = 4, exh = 6, h2 = 2, cyc = 8, consumed = 0;
             if (std::sscanf(bpat.c_str(), "%d|%d|%d|%d|%d|%n",
                             &inh, &h1, &exh, &h2, &cyc, &consumed) >= 5 &&
                 consumed > 0 && static_cast<size_t>(consumed) <= bpat.size()) {
@@ -1124,30 +1298,31 @@ private:
 
     void SaveConfigLocked() const {
         Settings settings(kNvsNs, true);
-        char buf[128];
-        std::snprintf(buf, sizeof(buf), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
                       break_enabled_ ? 1 : 0, break_interval_min_,
                       water_enabled_ ? 1 : 0, water_interval_min_,
                       move_enabled_ ? 1 : 0, move_interval_min_,
                       eyes_enabled_ ? 1 : 0, eyes_interval_min_,
                       focus_enabled_ ? 1 : 0, quiet_enabled_ ? 1 : 0,
-                      quiet_start_hour_, quiet_end_hour_, next_reminder_id_);
+                      quiet_start_hour_, quiet_end_hour_, next_reminder_id_,
+                      breathing_reminder_enabled_ ? 1 : 0, breathing_interval_min_);
         settings.SetString("cfg", buf);
     }
 
     void SaveRemindersLocked() const {
         Settings settings(kNvsNs, true);
         char key[16];
-        char prefix[128];
+        char prefix[160];
         for (size_t i = 0; i < kMaxCustomReminders; ++i) {
             std::snprintf(key, sizeof(key), "rem_%u", static_cast<unsigned>(i));
             if (i < reminders_.size()) {
                 const auto& r = reminders_[i];
-                std::snprintf(prefix, sizeof(prefix), "%d|%d|%d|%d|%d|%d|%d|%lld|%d|",
+                std::snprintf(prefix, sizeof(prefix), "v2|%d|%d|%d|%d|%d|%d|%d|%lld|%d|%d|%d|",
                               r.id, r.enabled ? 1 : 0, r.repeat_daily ? 1 : 0,
                               r.is_clock_time ? 1 : 0, r.hour, r.minute,
                               r.delay_sec, static_cast<long long>(r.target_epoch),
-                              r.last_fired_ymd);
+                              r.last_fired_ymd, r.pending ? 1 : 0, r.pending_ymd);
                 settings.SetString(key, std::string(prefix) + r.title);
             } else {
                 settings.SetString(key, "");
@@ -1175,8 +1350,8 @@ private:
     int move_rem_sec_ = 3600;
 
     bool eyes_enabled_ = true;
-    int eyes_interval_min_ = 30;
-    int eyes_rem_sec_ = 1800;
+    int eyes_interval_min_ = 15;
+    int eyes_rem_sec_ = 900;
 
     bool focus_enabled_ = true;
     int focus_after_break_sec_ = -1;
@@ -1184,14 +1359,17 @@ private:
 
     bool quiet_enabled_ = true;
     int quiet_start_hour_ = 22;
-    int quiet_end_hour_ = 7;
+    int quiet_end_hour_ = 8;
 
     // Breathing Coach
+    bool breathing_reminder_enabled_ = false;
+    int breathing_interval_min_ = 60;
+    int breathing_rem_sec_ = 3600;
     std::string active_pattern_name_ = "4-4-6-2 Moji Signature";
-    BreathingPattern active_pattern_{active_pattern_name_.c_str(), 4, 4, 6, 2, 5};
+    BreathingPattern active_pattern_{active_pattern_name_.c_str(), 4, 4, 6, 2, 8};
     bool breathing_active_ = false;
     bool breathing_sound_ = true;
-    int breathing_cycles_total_ = 5;
+    int breathing_cycles_total_ = 8;
     int breathing_cycle_idx_ = 1;
     BreathPhase breathing_phase_ = BreathPhase::Inhale;
     int64_t breathing_phase_start_us_ = 0;
@@ -1204,6 +1382,7 @@ private:
     // Custom Voice Reminders
     int next_reminder_id_ = 1;
     std::vector<CustomReminder> reminders_;
+    std::deque<ActiveAlert> pending_alerts_;
 };
 
 }  // namespace moji_wellness
