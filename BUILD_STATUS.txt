@@ -17,10 +17,10 @@ Overlay features:
 - Keep upstream audio, codec, GPIO, network, partition and OTA drivers unchanged.
 
 Validation:
-- Python patcher syntax: PASS.
+- Base overlay Python patcher syntax: PASS in the earlier baseline validation; NOT re-run after the current WireGuard Portal edits.
 - Shell script syntax: PASS.
 - Compose YAML parse: PASS.
-- Synthetic source fixture patch + idempotence: PASS.
+- Base overlay synthetic source fixture patch + idempotence: PASS; latest WireGuard Portal patch path is NOT yet covered by that fixture.
 - Synthetic C++ syntax check against mocked LVGL/MCP interfaces: PASS (not an ESP-IDF compile).
 - ESP-IDF C++ firmware compile: NOT RUN.
 - Docker image/build: NOT RUN (Docker CLI unavailable in creation environment).
