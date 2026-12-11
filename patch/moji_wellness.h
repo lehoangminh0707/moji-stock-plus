@@ -815,12 +815,14 @@ private:
             SaveBreathingPatternLocked();
         }
         // Pause the visible alert and restore it after the breathing session.
-        if (alert_.active) {
+        if (alert_.active && pending_alerts_.size() < kMaxPendingAlerts) {
             ActiveAlert paused = alert_;
             alert_ = ActiveAlert{};
             EnqueuePendingAlertLocked(paused, true);
             alert_dirty_ = true;
         }
+        // If the queue is full, keep the active alert in place; the breathing
+        // overlay takes visual priority and the alert remains available afterward.
     }
 
     static int PhaseDurationMs(const BreathingPattern& pat, BreathPhase p) {
