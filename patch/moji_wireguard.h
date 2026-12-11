@@ -72,6 +72,7 @@ private:
     bool configured_ = false;
     bool initialized_ = false;
     bool connect_started_ = false;
+    bool connect_attempted_ = false;
     bool peer_up_ = false;
     std::string state_ = "disabled";
     int64_t last_attempt_seconds_ = 0;
