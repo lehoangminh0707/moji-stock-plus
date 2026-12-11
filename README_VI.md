@@ -46,6 +46,7 @@ Pomodoro chạy trên timer monotonic của ESP-IDF, độc lập với luồng 
 - Chuyển pha ở chế độ **manual**: khi hết giờ, Moji dừng ở trạng thái chờ xác nhận. Nhấn BOOT hoặc gọi action `confirm` để bắt đầu pha tiếp theo.
 - Breathing Coach ở chế độ **suggest**: Moji gợi ý bài thở trong thời gian nghỉ, không tự khởi động.
 - Có pause/resume, nhãn công việc tùy chọn và thống kê số phiên hoàn thành trong chu kỳ hiện tại.
+- Phiên Pomodoro đang chạy chỉ nằm trong RAM; sau khi khởi động lại, thiết bị trở về trạng thái IDLE, không tự chạy lại một phiên cũ.
 
 Ví dụ bắt đầu một phiên:
 
