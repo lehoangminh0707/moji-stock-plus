@@ -2720,16 +2720,16 @@ def patch_wireguard_portal(repo: Path) -> None:
         anchor = '#include "settings.h"'
         if anchor not in text:
             raise RuntimeError(f"Could not find include anchor in {portal_path}")
-        text = text.replace(anchor, anchor + "\\n" + include, 1)
+        text = text.replace(anchor, anchor + "\n" + include, 1)
 
-    namespace_anchor = "}  // namespace\\n\\nstd::vector<wifi_config::Group> MakeXiaozhiPortalSettings()"
+    namespace_anchor = "}  // namespace\n\nstd::vector<wifi_config::Group> MakeXiaozhiPortalSettings()"
     if namespace_anchor not in text:
         raise RuntimeError(f"Could not find anonymous namespace boundary in {portal_path}")
     text = text.replace(namespace_anchor,
-                        MOJI_WIREGUARD_PORTAL_HELPERS + "\\n\\n}  // namespace\\n\\nstd::vector<wifi_config::Group> MakeXiaozhiPortalSettings()",
+                        MOJI_WIREGUARD_PORTAL_HELPERS + "\n\n}  // namespace\n\nstd::vector<wifi_config::Group> MakeXiaozhiPortalSettings()",
                         1)
 
-    function_match = re.search(r"std::vector<wifi_config::Group> MakeXiaozhiPortalSettings\\s*\\(\\s*\\)\\s*\\{", text)
+    function_match = re.search(r"std::vector<wifi_config::Group> MakeXiaozhiPortalSettings\s*\(\s*\)\s*\{", text)
     if not function_match:
         raise RuntimeError(f"Could not find MakeXiaozhiPortalSettings() in {portal_path}")
     function_open = text.find("{", function_match.start())
@@ -2742,9 +2742,9 @@ def patch_wireguard_portal(repo: Path) -> None:
     if terminator < 0:
         raise RuntimeError("Could not locate end of portal settings group initializer")
     body = body[:terminator] + (
-        "    };\\n"
-        "    groups.push_back(MakeMojiWireGuardPortalGroup());\\n"
-        "    return groups;\\n"
+        "    };\n"
+        "    groups.push_back(MakeMojiWireGuardPortalGroup());\n"
+        "    return groups;\n"
     ) + body[terminator + len("    };"):]
     text = text[:function_open + 1] + body + text[function_close:]
     portal_path.write_text(text, encoding="utf-8")
@@ -2759,14 +2759,14 @@ def patch_wireguard_dependency(repo: Path) -> None:
     dependency = "  esphome/wireguard: 0.4.8"
     if re.search(r"(?m)^\s*esphome/wireguard\s*:", text):
         print("[skip] WireGuard ESP-IDF component dependency already present")
-        return
-    match = re.search(r"(?m)^dependencies:\s*$", text)
-    if not match:
-        raise RuntimeError(f"Could not find dependencies section in {manifest}")
-    insert_at = match.end()
-    text = text[:insert_at] + "\n" + dependency + text[insert_at:]
-    manifest.write_text(text, encoding="utf-8")
-    print("[patched] pinned esphome/wireguard 0.4.8 dependency")
+    else:
+        match = re.search(r"(?m)^dependencies:\s*$", text)
+        if not match:
+            raise RuntimeError(f"Could not find dependencies section in {manifest}")
+        insert_at = match.end()
+        text = text[:insert_at] + "\n" + dependency + text[insert_at:]
+        manifest.write_text(text, encoding="utf-8")
+        print("[patched] pinned esphome/wireguard 0.4.8 dependency")
 
     # The WireGuard component keeps libsodium private; main/ uses its keypair API
     # directly for generating and deriving the Moji Curve25519 keypair.
@@ -2779,7 +2779,7 @@ def patch_wireguard_dependency(repo: Path) -> None:
     if requirement not in cmake:
         if cmake_anchor not in cmake:
             raise RuntimeError(f"Could not find MAIN_PRIV_REQUIRES_EXTRA anchor in {cmake_path}")
-        cmake = cmake.replace(cmake_anchor, cmake_anchor + "\\n" + requirement, 1)
+        cmake = cmake.replace(cmake_anchor, cmake_anchor + "\n" + requirement, 1)
         cmake_path.write_text(cmake, encoding="utf-8")
         print("[patched] exposed esphome__libsodium to the main component")
 
