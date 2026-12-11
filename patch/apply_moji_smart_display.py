@@ -2357,6 +2357,95 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
             });
     }
 
+
+    void InitializeWireGuardTools(McpServer& mcp_server) {
+        Property wg_action_prop("action", kPropertyTypeString, std::string("status"));
+        wg_action_prop.SetMaxLength(12);
+        mcp_server.AddTool(
+            "self.wireguard.control",
+            "Enable, disable, or inspect the optional WireGuard VPN client. This never changes the system default network interface.",
+            PropertyList({wg_action_prop}),
+            [](const PropertyList& properties) -> ToolResult {
+                const auto& action = properties["action"].value<std::string>();
+                auto& manager = moji_wireguard::WireGuardManager::GetInstance();
+                if (action == "status") {
+                    return ReturnValue{manager.BuildStatusSummary()};
+                }
+                if (action == "enable") {
+                    std::string error;
+                    if (!manager.Enable(&error)) {
+                        return std::unexpected(error);
+                    }
+                    return ReturnValue{manager.BuildStatusSummary()};
+                }
+                if (action == "disable") {
+                    manager.Disable();
+                    return ReturnValue{manager.BuildStatusSummary()};
+                }
+                return std::unexpected("Invalid action. Use enable, disable, or status.");
+            });
+
+        mcp_server.AddTool(
+            "self.wireguard.status",
+            "Read WireGuard state without revealing private or preshared keys.",
+            PropertyList({}),
+            [](const PropertyList&) -> ToolResult {
+                return ReturnValue{
+                    moji_wireguard::WireGuardManager::GetInstance().BuildStatusSummary()};
+            });
+
+        Property wg_address_prop("address", kPropertyTypeString, std::string(""));
+        wg_address_prop.SetMaxLength(15);
+        Property wg_netmask_prop("netmask", kPropertyTypeString, std::string(""));
+        wg_netmask_prop.SetMaxLength(15);
+        Property wg_private_key_prop("private_key", kPropertyTypeString, std::string(""));
+        wg_private_key_prop.SetMaxLength(64);
+        Property wg_endpoint_prop("endpoint", kPropertyTypeString, std::string(""));
+        wg_endpoint_prop.SetMaxLength(128);
+        Property wg_peer_public_key_prop("peer_public_key", kPropertyTypeString, std::string(""));
+        wg_peer_public_key_prop.SetMaxLength(64);
+        Property wg_preshared_key_prop("preshared_key", kPropertyTypeString, std::string(""));
+        wg_preshared_key_prop.SetMaxLength(64);
+        Property wg_allowed_ip_prop("allowed_ip", kPropertyTypeString, std::string(""));
+        wg_allowed_ip_prop.SetMaxLength(15);
+        Property wg_allowed_mask_prop("allowed_netmask", kPropertyTypeString, std::string(""));
+        wg_allowed_mask_prop.SetMaxLength(15);
+        mcp_server.AddTool(
+            "self.wireguard.configure",
+            "Save one WireGuard peer configuration. Supply address/netmask and one allowed_ip/allowed_netmask subnet. The subnet must be covered by address/netmask. 0.0.0.0 netmask is rejected to prevent full-tunnel routing. Keys are stored in NVS; enable NVS/flash encryption and use a trusted MCP connection.",
+            PropertyList({wg_address_prop, wg_netmask_prop, wg_private_key_prop,
+                          wg_endpoint_prop,
+                          Property("peer_port", kPropertyTypeInteger, 51820, 1, 65535),
+                          wg_peer_public_key_prop, wg_preshared_key_prop,
+                          wg_allowed_ip_prop, wg_allowed_mask_prop,
+                          Property("keepalive_seconds", kPropertyTypeInteger, 25, 0, 65535)}),
+            [](const PropertyList& properties) -> ToolResult {
+                const int port = properties["peer_port"].value<int>();
+                const int keepalive = properties["keepalive_seconds"].value<int>();
+                if (port < 1 || port > 65535 || keepalive < 0 || keepalive > 65535) {
+                    return std::unexpected("peer_port or keepalive_seconds is out of range.");
+                }
+                std::string error;
+                const bool ok = moji_wireguard::WireGuardManager::GetInstance().Configure(
+                    properties["address"].value<std::string>(),
+                    properties["netmask"].value<std::string>(),
+                    properties["private_key"].value<std::string>(),
+                    properties["endpoint"].value<std::string>(),
+                    static_cast<uint16_t>(port),
+                    properties["peer_public_key"].value<std::string>(),
+                    properties["preshared_key"].value<std::string>(),
+                    properties["allowed_ip"].value<std::string>(),
+                    properties["allowed_netmask"].value<std::string>(),
+                    static_cast<uint16_t>(keepalive),
+                    &error);
+                if (!ok) {
+                    return std::unexpected(error);
+                }
+                return ReturnValue{
+                    "WireGuard configuration saved. VPN remains disabled until self.wireguard.control(action=enable)."};
+            });
+    }
+
     void InitializeTools() {
         auto& mcp_server = McpServer::GetInstance();
         auto* display = static_cast<CustomLcdDisplay*>(GetDisplay());
@@ -2369,6 +2458,7 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
         InitializeMediaTools(mcp_server);
         InitializeWellnessTools(mcp_server, display);
         InitializeBreathingAndReminderTools(mcp_server, display);
+        InitializeWireGuardTools(mcp_server);
     }
 '''
 
@@ -2424,6 +2514,7 @@ def add_includes(text: str) -> str:
         '#include "moji_weather.h"',
         '#include "moji_media_player.h"',
         '#include "moji_wellness.h"',
+        '#include "moji_wireguard.h"',
         "#include <freertos/FreeRTOS.h>",
         "#include <freertos/task.h>",
         "#include <lvgl.h>",
@@ -2573,7 +2664,7 @@ def copy_support_files(board_dir: Path) -> None:
     for src in sorted(fonts_dir.iterdir()):
         if src.is_file() and src.suffix in {".c", ".h"}:
             shutil.copy2(src, board_dir / src.name)
-    for hdr_name in ("lunar_calendar.h", "moji_weather.h", "moji_media_player.h", "moji_wellness.h"):
+    for hdr_name in ("lunar_calendar.h", "moji_weather.h", "moji_media_player.h", "moji_wellness.h", "moji_wireguard.h", "moji_wireguard.cc"):
         hdr_path = patch_dir / hdr_name
         if not hdr_path.is_file():
             raise RuntimeError(f"Required Moji header not found: {hdr_path}")
@@ -2605,6 +2696,60 @@ def patch_ota_utc(repo: Path) -> None:
     )
     ota_path.write_text(text[:match.start()] + replacement + text[match.end():], encoding="utf-8")
     print(f"[patched] UTC clock fix in {ota_path}")
+
+
+
+
+def patch_wireguard_dependency(repo: Path) -> None:
+    manifest = repo / "main" / "idf_component.yml"
+    if not manifest.is_file():
+        raise RuntimeError(f"Expected ESP-IDF component manifest not found: {manifest}")
+    text = manifest.read_text(encoding="utf-8")
+    dependency = "  esphome/wireguard: 0.4.8"
+    if re.search(r"(?m)^\\s*esphome/wireguard\\s*:", text):
+        print("[skip] WireGuard ESP-IDF component dependency already present")
+        return
+    match = re.search(r"(?m)^dependencies:\\s*$", text)
+    if not match:
+        raise RuntimeError(f"Could not find dependencies section in {manifest}")
+    insert_at = match.end()
+    text = text[:insert_at] + "\\n" + dependency + text[insert_at:]
+    manifest.write_text(text, encoding="utf-8")
+    print("[patched] pinned esphome/wireguard 0.4.8 dependency")
+
+
+def patch_wireguard_app_tick(repo: Path) -> None:
+    app_path = repo / "main" / "application.cc"
+    if not app_path.is_file():
+        raise RuntimeError(f"Expected application.cc not found: {app_path}")
+    text = app_path.read_text(encoding="utf-8")
+    marker = "MOJI_WIREGUARD_APP_TICK"
+    if marker in text:
+        print("[skip] WireGuard app tick already present")
+        return
+
+    include = '#include "moji_wireguard.h"'
+    if include not in text:
+        includes = list(re.finditer(r"(?m)^#include [^\\n]+$", text))
+        if not includes:
+            raise RuntimeError(f"Could not find include block in {app_path}")
+        pos = includes[-1].end()
+        text = text[:pos] + "\\n" + include + text[pos:]
+
+    match = re.search(
+        r"(?m)^(?P<indent>[ \\t]*)if\\s*\\(\\s*bits\\s*&\\s*MAIN_EVENT_CLOCK_TICK\\s*\\)\\s*\\{",
+        text,
+    )
+    if not match:
+        raise RuntimeError(f"Could not find MAIN_EVENT_CLOCK_TICK block in {app_path}")
+    indent = match.group("indent") + "    "
+    insertion = (
+        "\\n" + indent + "// " + marker + ": lightweight one-second VPN state machine tick\\n" +
+        indent + "moji_wireguard::WireGuardManager::GetInstance().Tick();"
+    )
+    text = text[:match.end()] + insertion + text[match.end():]
+    app_path.write_text(text, encoding="utf-8")
+    print("[patched] WireGuard manager tick in Application main loop")
 
 
 def patch_board_source(path: Path, board: str, board_class: str) -> None:
@@ -2652,6 +2797,8 @@ def main() -> int:
     if source is None:
         raise RuntimeError(f"Could not identify board .cc file in {board_dir}")
     patch_ota_utc(repo)
+    patch_wireguard_dependency(repo)
+    patch_wireguard_app_tick(repo)
     patch_board_source(source, board, profile["board_class"])
     return 0
 
