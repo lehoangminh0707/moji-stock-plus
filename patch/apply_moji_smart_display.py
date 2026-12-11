@@ -2238,7 +2238,7 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
         daily_type_prop.SetMaxLength(16);
         mcp_server.AddTool(
             "self.wellness.set_daily",
-            "Configure Daily Wellness Reminders (type: water, move, eyes, focus, all, quiet_hours) or timezone GMT offset (type: timezone, value1: 7 for Vietnam).",
+            "Configure Daily Wellness Reminders (type: water, move, eyes, breathing, focus, all, quiet_hours) or timezone GMT offset (type: timezone, value1: 7 for Vietnam). Breathing reminders are opt-in; interval_minutes defaults to 60.",
             PropertyList({daily_type_prop,
                           Property("enabled", kPropertyTypeBoolean, true),
                           Property("interval_minutes", kPropertyTypeInteger, 0, 0, 360),
@@ -2256,7 +2256,7 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
                                        properties["interval_minutes"].value<int>(),
                                        properties["value1"].value<int>(),
                                        properties["value2"].value<int>())) {
-                    return std::unexpected("Unsupported type. Use water, move, eyes, focus, all, quiet_hours, or timezone.");
+                    return std::unexpected("Unsupported type. Use water, move, eyes, breathing, focus, all, quiet_hours, or timezone.");
                 }
                 return ReturnValue{wm.BuildStatusSummary()};
             });
@@ -2269,7 +2269,7 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
         breath_pattern_prop.SetMaxLength(32);
         mcp_server.AddTool(
             "self.wellness.breathing",
-            "Control Breathing Coach (action: start, stop, list). Group A 2-phase Beginner: 4-4, 4-6, 4-8, 5-5. Group B 4-phase Intermediate: 4-4-4-4, 4-4-6-2, 4-2-6-2. cycles: 1-20 (0=preset default). Advanced ratios (4-7-8, 6-2-8-2, 6-6-6-6 or custom inhale_seconds/hold_after_inhale/exhale_seconds/hold_after_exhale) only open when user explicitly selects them (advanced=true).",
+            "Control Breathing Coach (action: start, stop, list). Beginner 2-phase: 4-4, 4-6, 4-8, 5-5. Intermediate 4-phase: 4-4-4-4, 4-4-6-2, 4-2-6-2. Yoga/Pranayama: nadi-shodhana (alternate nostril, 6 half-cycles), ujjayi (ocean breath), bhramari (humming exhale), dirga (three-part breath). cycles: 1-20 (0=preset default). Advanced ratios (4-7-8, 6-2-8-2, 6-6-6-6 or custom phases) require advanced=true. Use comfortable breathing; stop if dizzy or uncomfortable.",
             PropertyList({breath_action_prop, breath_pattern_prop,
                           Property("cycles", kPropertyTypeInteger, 0, 0, 20),
                           Property("inhale_seconds", kPropertyTypeInteger, 0, 0, 30),
@@ -2317,7 +2317,7 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
         rem_time_prop.SetMaxLength(16);
         mcp_server.AddTool(
             "self.reminder.manage",
-            "Create, list, delete, or clear Vietnamese AI voice reminders (by delay_minutes or at_time HH:MM GMT+7).",
+            "Create, list, delete, or clear scheduled reminders (by delay_minutes or at_time HH:MM in the device timezone). Reminders are queued during quiet hours or Breathing Coach and delivered when available; the device displays an alert and notification sound (not spoken TTS).",
             PropertyList({rem_action_prop, rem_title_prop,
                           Property("delay_minutes", kPropertyTypeInteger, 0, 0, 1440),
                           rem_time_prop,
