@@ -218,6 +218,8 @@ private:
     lv_obj_t* breath_hint_label_ = nullptr;
     lv_obj_t* breath_stop_label_ = nullptr;
     bool chat_has_content_ = false;
+    std::string_view pending_wellness_sound_{};
+    int pending_sound_warmup_ticks_ = 0;
 
     lv_timer_t* clock_timer_ = nullptr;
     std::time_t last_rendered_sec_ = 0;
@@ -952,22 +954,22 @@ private:
 
         breath_cycle_pill_ = MakePill(
             breath_overlay_, is_landscape_ ? 84 : 0, is_landscape_ ? -48 : -78,
-            is_landscape_ ? 132 : 136, is_landscape_ ? 26 : 22, 13,
+            is_landscape_ ? 142 : 154, is_landscape_ ? 26 : 22, 13,
             lv_color_hex(0x102438));
         breath_cycle_label_ = MakeLabel(
             breath_cycle_pill_, "Chu kỳ 1/5", 0, 0,
-            is_landscape_ ? 124 : 128, &moji_font_vi_14, lv_color_hex(0xE0F2FE));
+            is_landscape_ ? 134 : 146, &moji_font_vi_14, lv_color_hex(0xE0F2FE));
 
         breath_hint_label_ = MakeLabel(
             breath_overlay_, "Hít sâu chậm qua mũi",
             is_landscape_ ? 84 : 0, is_landscape_ ? 8 : 68,
-            is_landscape_ ? 140 : 178, &moji_font_vi_14, lv_color_hex(0xCBD5E1));
+            is_landscape_ ? 144 : 186, &moji_font_vi_14, lv_color_hex(0xCBD5E1));
         lv_label_set_long_mode(breath_hint_label_, LV_LABEL_LONG_WRAP);
 
         breath_stop_label_ = MakeLabel(
             breath_overlay_, is_landscape_ ? "Nhấn BOOT để dừng" : "BOOT: Dừng",
             is_landscape_ ? 84 : 0, is_landscape_ ? 72 : 90,
-            is_landscape_ ? 140 : 140, &moji_font_vi_14, lv_color_hex(0x94A3B8));
+            is_landscape_ ? 144 : 176, &moji_font_vi_14, lv_color_hex(0x94A3B8));
 
         lv_obj_add_flag(breath_overlay_, LV_OBJ_FLAG_HIDDEN);
     }
@@ -1028,15 +1030,21 @@ private:
         lv_label_set_text(breath_sec_label_, buf);
         lv_label_set_text(breath_phase_label_, s.phase_label);
 
-        std::snprintf(buf, sizeof(buf), "Chu kỳ %d/%d", s.cycle_index, s.cycles_total);
+        std::snprintf(buf, sizeof(buf), "Chu kỳ %d/%d · %s",
+                      s.cycle_index, s.cycles_total, s.ratio_text.c_str());
         lv_label_set_text(breath_cycle_label_, buf);
 
         if (is_landscape_) {
-            char hint_buf[96];
-            std::snprintf(hint_buf, sizeof(hint_buf), "%s\nNhịp 4-4-6-2", s.phase_hint);
+            char hint_buf[112];
+            std::snprintf(hint_buf, sizeof(hint_buf), "%s\n%s (%s)",
+                          s.phase_hint, s.mode_label, s.ratio_text.c_str());
             lv_label_set_text(breath_hint_label_, hint_buf);
+            lv_label_set_text(breath_stop_label_, "Nhấn BOOT để dừng");
         } else {
             lv_label_set_text(breath_hint_label_, s.phase_hint);
+            char stop_buf[48];
+            std::snprintf(stop_buf, sizeof(stop_buf), "%s · BOOT: Dừng", s.mode_label);
+            lv_label_set_text(breath_stop_label_, stop_buf);
         }
 
         lv_obj_clear_flag(breath_overlay_, LV_OBJ_FLAG_HIDDEN);
@@ -1062,14 +1070,37 @@ private:
         lv_obj_clear_flag(wellness_chip_pill_, LV_OBJ_FLAG_HIDDEN);
     }
 
-    static void ScheduleSoundIfIdle(const std::string_view& sound) {
+    static void SchedulePlayWellnessSoundNow(const std::string_view& sound) {
+        if (sound.empty()) return;
         Application::GetInstance().Schedule([sound]() {
             auto& app = Application::GetInstance();
-            if (app.GetDeviceState() == kDeviceStateIdle &&
-                !moji_media::MojiMediaPlayer::GetInstance().IsPlaying()) {
-                app.PlaySound(sound);
+            const auto state = app.GetDeviceState();
+            if (state == kDeviceStateSpeaking ||
+                state == kDeviceStateListening ||
+                state == kDeviceStateUpgrading ||
+                moji_media::MojiMediaPlayer::GetInstance().IsPlaying()) {
+                return;
             }
+            app.PlaySound(sound);
         });
+    }
+
+    void TriggerWellnessSound(const std::string_view& sound) {
+        if (sound.empty()) return;
+        auto* codec = Board::GetInstance().GetAudioCodec();
+        if (codec != nullptr && !codec->output_enabled()) {
+            // Wake the ES8311 DAC/PA amp first, then play on the next 200ms tick so the chime is not clipped.
+            Application::GetInstance().Schedule([]() {
+                auto* ac = Board::GetInstance().GetAudioCodec();
+                if (ac != nullptr && !ac->output_enabled()) {
+                    ac->EnableOutput(true);
+                }
+            });
+            pending_wellness_sound_ = sound;
+            pending_sound_warmup_ticks_ = 1;
+            return;
+        }
+        SchedulePlayWellnessSoundNow(sound);
     }
 
     void CreateDashboard() {
@@ -1118,6 +1149,15 @@ private:
                     moji_weather::WeatherService::GetInstance().NeedsUpdate()) {
                     self->StartWeatherFetchTask();
                 }
+                if (self->pending_sound_warmup_ticks_ > 0) {
+                    --self->pending_sound_warmup_ticks_;
+                    if (self->pending_sound_warmup_ticks_ == 0 &&
+                        !self->pending_wellness_sound_.empty()) {
+                        const auto sound = self->pending_wellness_sound_;
+                        self->pending_wellness_sound_ = std::string_view{};
+                        SchedulePlayWellnessSoundNow(sound);
+                    }
+                }
                 const auto wtick = moji_wellness::WellnessManager::GetInstance().Tick();
                 if (wtick.alert_changed) {
                     self->UpdateAlertOverlayUi();
@@ -1129,11 +1169,19 @@ private:
                     self->UpdateWellnessChipUi();
                 }
                 if (wtick.play_complete_sound) {
-                    ScheduleSoundIfIdle(Lang::Sounds::OGG_SUCCESS);
+                    self->TriggerWellnessSound(Lang::Sounds::OGG_SUCCESS);
                 } else if (wtick.play_alert_sound) {
-                    ScheduleSoundIfIdle(Lang::Sounds::OGG_VIBRATION);
+                    self->TriggerWellnessSound(Lang::Sounds::OGG_EXCLAMATION);
                 } else if (wtick.play_phase_sound) {
-                    ScheduleSoundIfIdle(Lang::Sounds::OGG_POPUP);
+                    self->TriggerWellnessSound(Lang::Sounds::OGG_POPUP);
+                }
+                if (!wtick.alert_toast.empty()) {
+                    const std::string toast = wtick.alert_toast;
+                    Application::GetInstance().Schedule([self, toast]() {
+                        if (self != nullptr) {
+                            self->ShowNotification(toast.c_str(), 5000);
+                        }
+                    });
                 }
                 if (!wtick.completion_toast.empty()) {
                     const std::string toast = wtick.completion_toast;
@@ -1662,6 +1710,13 @@ private:
             if (emoji_box_ != nullptr) {
                 lv_obj_clear_flag(emoji_box_, LV_OBJ_FLAG_HIDDEN);
             }
+            if (alert_card_ != nullptr && !lv_obj_has_flag(alert_card_, LV_OBJ_FLAG_HIDDEN)) {
+                lv_obj_move_foreground(alert_card_);
+            }
+            if (breath_overlay_ != nullptr && !lv_obj_has_flag(breath_overlay_, LV_OBJ_FLAG_HIDDEN)) {
+                lv_obj_move_foreground(breath_overlay_);
+            }
+            if (low_battery_popup_ != nullptr) lv_obj_move_foreground(low_battery_popup_);
             return;
         }
         lv_obj_clear_flag(dashboard_root_, LV_OBJ_FLAG_HIDDEN);
@@ -1963,14 +2018,8 @@ public:
 '''
 
 TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common tools remain upstream.
-    void InitializeTools() {
-        auto& mcp_server = McpServer::GetInstance();
-        auto* display = static_cast<CustomLcdDisplay*>(GetDisplay());
-        if (display == nullptr) {
-            ESP_LOGW(TAG, "Moji display is not ready; dashboard tools were not registered");
-            return;
-        }
-
+    // Split into [[gnu::noinline]] helpers so each function stays well below -Werror=frame-larger-than=1536.
+    [[gnu::noinline]] void InitializeDisplayTools(McpServer& mcp_server, CustomLcdDisplay* display) {
         mcp_server.AddTool(
             "self.display.set_emotion",
             "Set Moji's expression. Values: neutral, happy, laughing, funny, sad, angry, crying, loving, embarrassed, surprised, shocked, thinking, winking, cool, relaxed, delicious, kissy, confident, sleepy, silly, confused.",
@@ -2042,9 +2091,9 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
                                     properties["condition"].value<std::string>());
                 return ReturnValue{true};
             });
+    }
 
-        moji_media::MojiMediaPlayer::GetInstance().Initialize();
-
+    [[gnu::noinline]] void InitializeWeatherTools(McpServer& mcp_server, CustomLcdDisplay* display) {
         Property weather_city_prop("city", kPropertyTypeString);
         weather_city_prop.SetMaxLength(48);
         mcp_server.AddTool(
@@ -2070,6 +2119,10 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
                 display->StartWeatherFetchTask();
                 return ReturnValue{true};
             });
+    }
+
+    [[gnu::noinline]] void InitializeMediaTools(McpServer& mcp_server) {
+        moji_media::MojiMediaPlayer::GetInstance().Initialize();
 
         Property song_prop("song_name", kPropertyTypeString);
         song_prop.SetMaxLength(96);
@@ -2136,15 +2189,17 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
                 }
                 return ReturnValue{joined};
             });
+    }
 
+    [[gnu::noinline]] void InitializeWellnessTools(McpServer& mcp_server, CustomLcdDisplay* display) {
         Property break_action_prop("action", kPropertyTypeString, std::string("configure"));
         break_action_prop.SetMaxLength(24);
         mcp_server.AddTool(
             "self.wellness.set_break",
-            "Configure Smart Break Reminder (interval_minutes: 15, 30, 45, 60) or handle an active break alert (action: configure, snooze, dismiss, status).",
+            "Configure Smart Break Reminder (interval_minutes: 1-120, e.g. 15, 30, 45, 60) or handle an active break alert (action: configure, snooze, dismiss, status).",
             PropertyList({break_action_prop,
                           Property("enabled", kPropertyTypeBoolean, true),
-                          Property("interval_minutes", kPropertyTypeInteger, 30, 15, 60),
+                          Property("interval_minutes", kPropertyTypeInteger, 30, 1, 120),
                           Property("snooze_minutes", kPropertyTypeInteger, 5, 1, 30)}),
             [display](const PropertyList& properties) -> ToolResult {
                 const auto& action = properties["action"].value<std::string>();
@@ -2167,34 +2222,16 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
                     const int interval = properties["interval_minutes"].value<int>();
                     wm.SetBreakReminder(enabled, interval);
                     display->RefreshWellnessUi();
+                    char note[48];
+                    if (enabled) {
+                        std::snprintf(note, sizeof(note), "Nhắc nghỉ mỗi %d phút", interval);
+                    } else {
+                        std::snprintf(note, sizeof(note), "Đã tắt nhắc nghỉ");
+                    }
+                    display->ShowNotification(note, 3000);
                     return ReturnValue{wm.BuildStatusSummary()};
                 }
                 return std::unexpected("Invalid action. Use configure, snooze, dismiss, or status.");
-            });
-
-        Property breath_action_prop("action", kPropertyTypeString, std::string("start"));
-        breath_action_prop.SetMaxLength(16);
-        mcp_server.AddTool(
-            "self.wellness.breathing",
-            "Start or stop the 4-4-6-2 Breathing Coach (4s inhale, 4s hold, 6s exhale, 2s rest for 5-10 cycles). action: start or stop.",
-            PropertyList({breath_action_prop,
-                          Property("cycles", kPropertyTypeInteger, 5, 5, 10),
-                          Property("sound", kPropertyTypeBoolean, true)}),
-            [display](const PropertyList& properties) -> ToolResult {
-                const auto& action = properties["action"].value<std::string>();
-                auto& wm = moji_wellness::WellnessManager::GetInstance();
-                if (action == "stop") {
-                    wm.StopBreathing();
-                    display->RefreshWellnessUi();
-                    return ReturnValue{true};
-                }
-                if (action == "start") {
-                    wm.StartBreathing(properties["cycles"].value<int>(),
-                                      properties["sound"].value<bool>());
-                    display->RefreshWellnessUi();
-                    return ReturnValue{true};
-                }
-                return std::unexpected("Invalid action. Use start or stop.");
             });
 
         Property daily_type_prop("type", kPropertyTypeString, std::string("all"));
@@ -2222,6 +2259,54 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
                     return std::unexpected("Unsupported type. Use water, move, eyes, focus, all, quiet_hours, or timezone.");
                 }
                 return ReturnValue{wm.BuildStatusSummary()};
+            });
+    }
+
+    [[gnu::noinline]] void InitializeBreathingAndReminderTools(McpServer& mcp_server, CustomLcdDisplay* display) {
+        Property breath_action_prop("action", kPropertyTypeString, std::string("start"));
+        breath_action_prop.SetMaxLength(16);
+        Property breath_pattern_prop("pattern", kPropertyTypeString, std::string(""));
+        breath_pattern_prop.SetMaxLength(32);
+        mcp_server.AddTool(
+            "self.wellness.breathing",
+            "Control Breathing Coach (action: start, stop, list). Group A 2-phase Beginner: 4-4, 4-6, 4-8, 5-5. Group B 4-phase Intermediate: 4-4-4-4, 4-4-6-2, 4-2-6-2. cycles: 1-20 (0=preset default). Advanced ratios (4-7-8, 6-2-8-2, 6-6-6-6 or custom inhale_seconds/hold_after_inhale/exhale_seconds/hold_after_exhale) only open when user explicitly selects them (advanced=true).",
+            PropertyList({breath_action_prop, breath_pattern_prop,
+                          Property("cycles", kPropertyTypeInteger, 0, 0, 20),
+                          Property("inhale_seconds", kPropertyTypeInteger, 0, 0, 30),
+                          Property("hold_after_inhale", kPropertyTypeInteger, 0, 0, 30),
+                          Property("exhale_seconds", kPropertyTypeInteger, 0, 0, 30),
+                          Property("hold_after_exhale", kPropertyTypeInteger, 0, 0, 30),
+                          Property("advanced", kPropertyTypeBoolean, false),
+                          Property("sound", kPropertyTypeBoolean, true)}),
+            [display](const PropertyList& properties) -> ToolResult {
+                const auto& action = properties["action"].value<std::string>();
+                auto& wm = moji_wellness::WellnessManager::GetInstance();
+                if (action == "stop") {
+                    wm.StopBreathing();
+                    display->RefreshWellnessUi();
+                    return ReturnValue{true};
+                }
+                if (action == "list") {
+                    return ReturnValue{wm.ListBreathingPresets(properties["advanced"].value<bool>())};
+                }
+                if (action == "start") {
+                    std::string err;
+                    if (!wm.StartBreathingFromRequest(
+                            properties["pattern"].value<std::string>(),
+                            properties["cycles"].value<int>(),
+                            properties["inhale_seconds"].value<int>(),
+                            properties["hold_after_inhale"].value<int>(),
+                            properties["exhale_seconds"].value<int>(),
+                            properties["hold_after_exhale"].value<int>(),
+                            properties["advanced"].value<bool>(),
+                            properties["sound"].value<bool>(),
+                            &err)) {
+                        return std::unexpected(err);
+                    }
+                    display->RefreshWellnessUi();
+                    return ReturnValue{wm.BuildStatusSummary()};
+                }
+                return std::unexpected("Invalid action. Use start, stop, or list.");
             });
 
         Property rem_action_prop("action", kPropertyTypeString, std::string("create"));
@@ -2270,6 +2355,20 @@ TOOL_METHOD = r'''    // MOJI_SMART_DISPLAY_V2: board-specific MCP tools. Common
                 }
                 return std::unexpected("Invalid action. Use create, list, delete, or clear_all.");
             });
+    }
+
+    void InitializeTools() {
+        auto& mcp_server = McpServer::GetInstance();
+        auto* display = static_cast<CustomLcdDisplay*>(GetDisplay());
+        if (display == nullptr) {
+            ESP_LOGW(TAG, "Moji display is not ready; dashboard tools were not registered");
+            return;
+        }
+        InitializeDisplayTools(mcp_server, display);
+        InitializeWeatherTools(mcp_server, display);
+        InitializeMediaTools(mcp_server);
+        InitializeWellnessTools(mcp_server, display);
+        InitializeBreathingAndReminderTools(mcp_server, display);
     }
 '''
 
