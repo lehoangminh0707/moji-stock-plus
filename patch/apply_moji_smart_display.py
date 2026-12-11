@@ -2943,7 +2943,7 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
             clock_ticks_++;
             auto display = Board::GetInstance().GetDisplay();
 
-            // 30s means waiting for the user to begin speaking after wake-up.
+            // MOJI_LISTENING_IDLE_TIMEOUT_30S: 30s is only the no-user-speech wait after wake-up.
             // It does not cap server response time or interrupt an utterance/reply.
             if (moji_listening_timeout_active_ &&
                 listening_mode_ == kListeningModeAutoStop &&
