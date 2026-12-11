@@ -1174,7 +1174,10 @@ private:
         lv_label_set_text(pomodoro_hint_label_, hint);
 
         lv_obj_clear_flag(pomodoro_overlay_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_move_foreground(pomodoro_overlay_);
+        const auto alert = moji_wellness::WellnessManager::GetInstance().GetActiveAlert();
+        if (!alert.active) {
+            lv_obj_move_foreground(pomodoro_overlay_);
+        }
         if (low_battery_popup_ != nullptr) {
             lv_obj_move_foreground(low_battery_popup_);
         }
