@@ -7,6 +7,22 @@
 
 namespace moji_wireguard {
 
+struct PortalConfigSnapshot {
+    bool enabled = false;
+    std::string key_mode = "generated";
+    std::string address;
+    std::string netmask;
+    std::string endpoint;
+    uint16_t peer_port = 51820;
+    std::string peer_public_key;
+    std::string allowed_ip;
+    std::string allowed_netmask;
+    uint16_t keepalive_seconds = 25;
+    std::string public_key;
+    bool has_private_key = false;
+    bool has_preshared_key = false;
+};
+
 class WireGuardManager {
 public:
     static WireGuardManager& GetInstance();
@@ -22,6 +38,16 @@ public:
                    const std::string& allowed_netmask,
                    uint16_t keepalive_seconds,
                    std::string* error = nullptr);
+
+    // Portal setup: generate a persistent device keypair or import an existing private key.
+    bool EnsureGeneratedKeypair(std::string* error = nullptr);
+    PortalConfigSnapshot GetPortalConfig();
+    bool SavePortalConfig(const PortalConfigSnapshot& requested,
+                          const std::string& manual_private_key,
+                          bool private_key_submitted,
+                          const std::string& preshared_key,
+                          bool preshared_key_submitted,
+                          std::string* error = nullptr);
 
     bool Enable(std::string* error = nullptr);
     void Disable();
@@ -68,6 +94,7 @@ private:
     void ResetRuntimeState();
 
     Config config_;
+    std::string key_mode_ = "generated";
     bool enabled_ = false;
     bool configured_ = false;
     bool initialized_ = false;
