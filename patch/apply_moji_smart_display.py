@@ -2706,14 +2706,14 @@ def patch_wireguard_dependency(repo: Path) -> None:
         raise RuntimeError(f"Expected ESP-IDF component manifest not found: {manifest}")
     text = manifest.read_text(encoding="utf-8")
     dependency = "  esphome/wireguard: 0.4.8"
-    if re.search(r"(?m)^\\s*esphome/wireguard\\s*:", text):
+    if re.search(r"(?m)^\s*esphome/wireguard\s*:", text):
         print("[skip] WireGuard ESP-IDF component dependency already present")
         return
-    match = re.search(r"(?m)^dependencies:\\s*$", text)
+    match = re.search(r"(?m)^dependencies:\s*$", text)
     if not match:
         raise RuntimeError(f"Could not find dependencies section in {manifest}")
     insert_at = match.end()
-    text = text[:insert_at] + "\\n" + dependency + text[insert_at:]
+    text = text[:insert_at] + "\n" + dependency + text[insert_at:]
     manifest.write_text(text, encoding="utf-8")
     print("[patched] pinned esphome/wireguard 0.4.8 dependency")
 
@@ -2730,21 +2730,21 @@ def patch_wireguard_app_tick(repo: Path) -> None:
 
     include = '#include "moji_wireguard.h"'
     if include not in text:
-        includes = list(re.finditer(r"(?m)^#include [^\\n]+$", text))
+        includes = list(re.finditer(r"(?m)^#include [^\n]+$", text))
         if not includes:
             raise RuntimeError(f"Could not find include block in {app_path}")
         pos = includes[-1].end()
-        text = text[:pos] + "\\n" + include + text[pos:]
+        text = text[:pos] + "\n" + include + text[pos:]
 
     match = re.search(
-        r"(?m)^(?P<indent>[ \\t]*)if\\s*\\(\\s*bits\\s*&\\s*MAIN_EVENT_CLOCK_TICK\\s*\\)\\s*\\{",
+        r"(?m)^(?P<indent>[ \t]*)if\s*\(\s*bits\s*&\s*MAIN_EVENT_CLOCK_TICK\s*\)\s*\{",
         text,
     )
     if not match:
         raise RuntimeError(f"Could not find MAIN_EVENT_CLOCK_TICK block in {app_path}")
     indent = match.group("indent") + "    "
     insertion = (
-        "\\n" + indent + "// " + marker + ": lightweight one-second VPN state machine tick\\n" +
+        "\n" + indent + "// " + marker + ": lightweight one-second VPN state machine tick\n" +
         indent + "moji_wireguard::WireGuardManager::GetInstance().Tick();"
     )
     text = text[:match.end()] + insertion + text[match.end():]
