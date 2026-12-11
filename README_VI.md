@@ -32,8 +32,43 @@ Mặc định chọn model **`wn9_alexa`** – câu đánh thức **“Alexa”*
 | `self.display.set_auto_rotate` | `enabled`, `interval_seconds` (10–120, mặc định 20) | Tự chuyển trang |
 | `self.display.set_weather` | `city`, `temperature_c`, `humidity`, `wind_kmh`, `condition` | Cập nhật dữ liệu thời tiết |
 | `self.display.set_emotion` | `emotion` | Đổi emotion theo danh sách allowlist |
+| `self.pomodoro.control` | `action`, `task` tùy chọn | Điều khiển Pomodoro: start, pause, resume, confirm, stop, reset, status |
 
 `set_emotion` giữ lại 21 tên cảm xúc được khai báo trong patch. Việc hiển thị từng resource còn phụ thuộc emoji/image/glyph được đóng gói trong asset của firmware; tool báo lỗi nếu resource không tồn tại.
+
+### Moji Pomodoro
+
+Pomodoro chạy trên timer monotonic của ESP-IDF, độc lập với luồng audio XiaoZhi:
+
+- Focus: 25 phút.
+- Nghỉ ngắn: 5 phút.
+- Nghỉ dài: 15 phút sau mỗi 4 phiên Focus hoàn thành.
+- Chuyển pha ở chế độ **manual**: khi hết giờ, Moji dừng ở trạng thái chờ xác nhận. Nhấn BOOT hoặc gọi action `confirm` để bắt đầu pha tiếp theo.
+- Breathing Coach ở chế độ **suggest**: Moji gợi ý bài thở trong thời gian nghỉ, không tự khởi động.
+- Có pause/resume, nhãn công việc tùy chọn và thống kê số phiên hoàn thành trong chu kỳ hiện tại.
+
+Ví dụ bắt đầu một phiên:
+
+```json
+{"name":"self.pomodoro.control","arguments":{"action":"start","task":"Viết báo cáo"}}
+```
+
+Tạm dừng, tiếp tục hoặc xác nhận chuyển pha:
+
+```json
+{"name":"self.pomodoro.control","arguments":{"action":"pause"}}
+{"name":"self.pomodoro.control","arguments":{"action":"resume"}}
+{"name":"self.pomodoro.control","arguments":{"action":"confirm"}}
+```
+
+Xem trạng thái hoặc dừng phiên:
+
+```json
+{"name":"self.pomodoro.control","arguments":{"action":"status"}}
+{"name":"self.pomodoro.control","arguments":{"action":"stop"}}
+```
+
+Khi Pomodoro hoạt động, Smart Break countdown cũ được tạm ngưng để không tạo nhắc nghỉ trùng. Nhắc nước, mắt, vận động và lời nhắc cá nhân vẫn chạy qua Reminder Scheduler.
 
 ## 2. Yêu cầu máy build
 
