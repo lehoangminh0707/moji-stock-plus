@@ -203,7 +203,13 @@ void WireGuardManager::Disable() {
     if (initialized_) {
         RunOnTcpip(Operation::Disconnect);
     }
-    ResetRuntimeState();
+    // Keep the initialized context: reconnecting to the same peer uses connect(),
+    // not a second esp_wireguard_init() call.
+    connect_started_ = false;
+    connect_attempted_ = false;
+    peer_up_ = false;
+    last_attempt_seconds_ = 0;
+    last_status_seconds_ = 0;
     state_ = "disabled";
     {
         Settings settings(SETTINGS_NS, true);
@@ -352,7 +358,7 @@ void WireGuardManager::Tick() {
             state_ = "resolving_endpoint";
         } else {
             RunOnTcpip(Operation::Disconnect);
-            initialized_ = false;
+            // Keep the initialized config so the same peer can be retried with connect().
             connect_started_ = false;
             connect_attempted_ = false;
             state_ = "connect_error";
