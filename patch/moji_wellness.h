@@ -1176,8 +1176,8 @@ private:
             }
         }
 
-        if (focus_enabled_ && has_time && local.tm_min == 30 &&
-            (local.tm_hour == 8 || local.tm_hour == 13)) {
+        if (!pomodoro_mode_active_ && focus_enabled_ && has_time &&
+            local.tm_min == 30 && (local.tm_hour == 8 || local.tm_hour == 13)) {
             const int slot_key = ymd * 100 + local.tm_hour;
             if (last_daily_focus_slot_ != slot_key) {
                 last_daily_focus_slot_ = slot_key;
