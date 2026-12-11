@@ -1169,7 +1169,7 @@ private:
             }
         } else if (s.phase == moji_pomodoro::Phase::ShortBreak ||
                    s.phase == moji_pomodoro::Phase::LongBreak) {
-            hint = "Gợi ý: Breathing Coach 2 phút · không tự chạy";
+            hint = "Gợi ý: Breathing Coach · không tự chạy";
         }
         lv_label_set_text(pomodoro_hint_label_, hint);
 
@@ -2133,7 +2133,7 @@ public:
             return true;
         }
         if (long_press) {
-            wm.StartBreathing(5, true);
+            wm.StartBreathing(0, true);  // Use the user's saved pattern and cycle preference.
             RefreshWellnessUi();
             return true;
         }
