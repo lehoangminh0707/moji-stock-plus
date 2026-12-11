@@ -5,6 +5,7 @@
 #include <cstring>
 #include <mutex>
 #include <sodium.h>
+#include <utility>
 #include <sstream>
 
 #include "esp_log.h"
