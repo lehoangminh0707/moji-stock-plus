@@ -1,0 +1,27 @@
+Package: Movecall Moji Smart Display + Alexa Wake Word Docker Build Kit
+Upstream: 78/xiaozhi-esp32 tag v2.6.0
+Board: movecall/moji-esp32s3 (ESP32-S3)
+Default Wake Word: wn9_alexa (phrase: Alexa)
+Language: vi-VN
+Docker base: espressif/idf:v6.0.2
+
+Overlay features:
+- Instantiate the board's circular CustomLcdDisplay instead of base SpiLcdDisplay.
+- Digital clock page (system time, Asia/Ho_Chi_Minh offset when TZ is unset).
+- Analog clock page with LVGL line hands.
+- Weather page populated by MCP input (no direct weather HTTP client).
+- Assistant page and page manager.
+- MCP set_page, next_page, set_auto_rotate, set_weather, set_emotion.
+- Preserve upstream status/connectivity/chat overlays above dashboard.
+- Dashboard is shown in Standby and suspended while device is listening/speaking or displaying non-neutral emotion/chat content.
+- Keep upstream audio, codec, GPIO, network, partition and OTA drivers unchanged.
+
+Validation:
+- Python patcher syntax: PASS.
+- Shell script syntax: PASS.
+- Compose YAML parse: PASS.
+- Synthetic source fixture patch + idempotence: PASS.
+- Synthetic C++ syntax check against mocked LVGL/MCP interfaces: PASS (not an ESP-IDF compile).
+- ESP-IDF C++ firmware compile: NOT RUN.
+- Docker image/build: NOT RUN (Docker CLI unavailable in creation environment).
+- Flash/device hardware test: NOT RUN.

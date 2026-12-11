@@ -1,0 +1,7 @@
+source/
+output/
+xiaozhi-esp32/
+cache/
+patch/__pycache__/
+*.pyc
+*.zip

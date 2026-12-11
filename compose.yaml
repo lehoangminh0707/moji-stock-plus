@@ -1,0 +1,23 @@
+services:
+  moji-builder:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        IDF_IMAGE: ${IDF_IMAGE:-espressif/idf:v6.0.2}
+    image: moji-smart-display-builder:v2.6.0
+    environment:
+      SOURCE_TAG: ${SOURCE_TAG:-v2.6.0}
+      SOURCE_DIR: /workspace/xiaozhi-esp32
+      OUTPUT_DIR: /out
+      BOARD: ${BOARD:-movecall/moji-esp32s3}
+      BUILD_NAME: ${BUILD_NAME:-}
+      LANGUAGE: ${LANGUAGE:-vi-VN}
+      WAKE_WORD: ${WAKE_WORD:-wn9_alexa}
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: "*"
+    volumes:
+      - ./source:/workspace/xiaozhi-esp32
+      - ./output:/out
+    working_dir: /workspace
