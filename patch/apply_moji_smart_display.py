@@ -2670,8 +2670,11 @@ def copy_support_files(board_dir: Path) -> None:
             raise RuntimeError(f"Required Moji header not found: {hdr_path}")
         shutil.copy2(hdr_path, board_dir / hdr_name)
         if hdr_name == "moji_wireguard.h":
-            # application.cc lives in main/ and does not inherit the board include path.
+            # application.cc and the shared Wi-Fi portal both need this declaration.
             shutil.copy2(hdr_path, board_dir.parents[2] / hdr_name)
+            common_dir = board_dir.parents[1] / "common"
+            common_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(hdr_path, common_dir / hdr_name)
 
 
 def patch_ota_utc(repo: Path) -> None:
@@ -2703,6 +2706,51 @@ def patch_ota_utc(repo: Path) -> None:
 
 
 
+def patch_wireguard_portal(repo: Path) -> None:
+    portal_path = repo / "main" / "boards" / "common" / "portal_settings.cc"
+    if not portal_path.is_file():
+        raise RuntimeError(f"Expected shared portal settings file not found: {portal_path}")
+    text = portal_path.read_text(encoding="utf-8")
+    if MOJI_WIREGUARD_PORTAL_MARKER in text:
+        print("[skip] WireGuard portal group already present")
+        return
+
+    include = '#include "moji_wireguard.h"'
+    if include not in text:
+        anchor = '#include "settings.h"'
+        if anchor not in text:
+            raise RuntimeError(f"Could not find include anchor in {portal_path}")
+        text = text.replace(anchor, anchor + "\\n" + include, 1)
+
+    namespace_anchor = "}  // namespace\\n\\nstd::vector<wifi_config::Group> MakeXiaozhiPortalSettings()"
+    if namespace_anchor not in text:
+        raise RuntimeError(f"Could not find anonymous namespace boundary in {portal_path}")
+    text = text.replace(namespace_anchor,
+                        MOJI_WIREGUARD_PORTAL_HELPERS + "\\n\\n}  // namespace\\n\\nstd::vector<wifi_config::Group> MakeXiaozhiPortalSettings()",
+                        1)
+
+    function_match = re.search(r"std::vector<wifi_config::Group> MakeXiaozhiPortalSettings\\s*\\(\\s*\\)\\s*\\{", text)
+    if not function_match:
+        raise RuntimeError(f"Could not find MakeXiaozhiPortalSettings() in {portal_path}")
+    function_open = text.find("{", function_match.start())
+    function_close = matching_brace(text, function_open)
+    body = text[function_open + 1:function_close]
+    if "return {" not in body:
+        raise RuntimeError("Unexpected MakeXiaozhiPortalSettings() body; expected return initializer")
+    body = body.replace("return {", "auto groups = std::vector<Group>{", 1)
+    terminator = body.rfind("    };")
+    if terminator < 0:
+        raise RuntimeError("Could not locate end of portal settings group initializer")
+    body = body[:terminator] + (
+        "    };\\n"
+        "    groups.push_back(MakeMojiWireGuardPortalGroup());\\n"
+        "    return groups;\\n"
+    ) + body[terminator + len("    };"):]
+    text = text[:function_open + 1] + body + text[function_close:]
+    portal_path.write_text(text, encoding="utf-8")
+    print(f"[patched] WireGuard Setup group added to Wi-Fi captive portal: {portal_path}")
+
+
 def patch_wireguard_dependency(repo: Path) -> None:
     manifest = repo / "main" / "idf_component.yml"
     if not manifest.is_file():
@@ -2719,6 +2767,201 @@ def patch_wireguard_dependency(repo: Path) -> None:
     text = text[:insert_at] + "\n" + dependency + text[insert_at:]
     manifest.write_text(text, encoding="utf-8")
     print("[patched] pinned esphome/wireguard 0.4.8 dependency")
+
+    # The WireGuard component keeps libsodium private; main/ uses its keypair API
+    # directly for generating and deriving the Moji Curve25519 keypair.
+    cmake_path = repo / "main" / "CMakeLists.txt"
+    if not cmake_path.is_file():
+        raise RuntimeError(f"Expected main CMakeLists.txt not found: {cmake_path}")
+    cmake = cmake_path.read_text(encoding="utf-8")
+    cmake_anchor = 'set(MAIN_PRIV_REQUIRES_EXTRA "")'
+    requirement = 'list(APPEND MAIN_PRIV_REQUIRES_EXTRA esphome__libsodium)'
+    if requirement not in cmake:
+        if cmake_anchor not in cmake:
+            raise RuntimeError(f"Could not find MAIN_PRIV_REQUIRES_EXTRA anchor in {cmake_path}")
+        cmake = cmake.replace(cmake_anchor, cmake_anchor + "\\n" + requirement, 1)
+        cmake_path.write_text(cmake, encoding="utf-8")
+        print("[patched] exposed esphome__libsodium to the main component")
+
+
+MOJI_WIREGUARD_PORTAL_MARKER = "MOJI_WIREGUARD_PORTAL_V1"
+
+MOJI_WIREGUARD_PORTAL_HELPERS = r'''// MOJI_WIREGUARD_PORTAL_V1: optional VPN setup in the existing Wi-Fi captive portal.
+constexpr wifi_config::Translation kMojiWireGuardTranslations[] = {
+    {"vi-VN", "title", "WireGuard VPN"},
+    {"vi-VN", "help", "Cấu hình WireGuard Client. VPN mặc định tắt. Public Key của Moji có thể sao chép để thêm Peer trên WireGuard Server."},
+    {"vi-VN", "enabled.label", "Bật WireGuard VPN"},
+    {"vi-VN", "enabled.help", "Chỉ bật sau khi đã đăng ký Public Key của Moji trên WireGuard Server."},
+    {"vi-VN", "key_mode.label", "Chế độ tạo khóa Moji"},
+    {"vi-VN", "key_mode.help", "Tự sinh là lựa chọn khuyến nghị. Đổi chế độ khóa sẽ thay đổi danh tính Peer của Moji."},
+    {"vi-VN", "key_mode.options.generated.label", "Tự sinh khóa trên Moji"},
+    {"vi-VN", "key_mode.options.manual.label", "Nhập Private Key thủ công"},
+    {"vi-VN", "public_key.label", "Moji Public Key"},
+    {"vi-VN", "public_key.help", "Sao chép khóa này vào cấu hình Peer trên WireGuard Server. Tải lại trang sau khi đổi chế độ khóa."},
+    {"vi-VN", "public_key.copy", "Sao chép Public Key"},
+    {"vi-VN", "private_key.label", "Moji Private Key (chỉ dùng ở chế độ thủ công)"},
+    {"vi-VN", "private_key.help", "Nhập khóa Base64 44 ký tự. Để trống để giữ khóa thủ công đã lưu. Khóa không được hiển thị lại sau khi lưu."},
+    {"vi-VN", "private_key.clear", "Xóa nội dung"},
+    {"vi-VN", "address.label", "Moji VPN Address"},
+    {"vi-VN", "address.help", "Địa chỉ IPv4 của giao diện WireGuard, ví dụ 10.44.0.20."},
+    {"vi-VN", "netmask.label", "Tunnel Netmask"},
+    {"vi-VN", "endpoint.label", "WireGuard Server Endpoint"},
+    {"vi-VN", "endpoint.help", "Tên miền hoặc IPv4 của Server, không kèm giao thức."},
+    {"vi-VN", "peer_port.label", "Server UDP Port"},
+    {"vi-VN", "peer_public_key.label", "Server Public Key"},
+    {"vi-VN", "preshared_key.label", "Preshared Key (tùy chọn)"},
+    {"vi-VN", "preshared_key.help", "Để trống để giữ khóa PSK đã lưu. Không cần nhập nếu Server không dùng PSK."},
+    {"vi-VN", "preshared_key.clear", "Xóa nội dung"},
+    {"vi-VN", "clear_preshared_key.label", "Xóa PSK đang lưu"},
+    {"vi-VN", "allowed_ip.label", "Allowed IP – Network"},
+    {"vi-VN", "allowed_ip.help", "Địa chỉ mạng được đi qua Peer, ví dụ 10.44.0.0."},
+    {"vi-VN", "allowed_netmask.label", "Allowed IP – Netmask"},
+    {"vi-VN", "keepalive_seconds.label", "Persistent Keepalive"},
+    {"vi-VN", "keepalive_seconds.unit", "giây"},
+    {"vi-VN", "keepalive_seconds.help", "25 giây phù hợp với thiết bị nằm sau NAT; đặt 0 để tắt."},
+};
+
+std::string MojiPortalString(const wifi_config::Values& values,
+                             const char* id,
+                             const std::string& fallback) {
+    const auto it = values.find(id);
+    if (it == values.end()) return fallback;
+    if (const auto* value = std::get_if<std::string>(&it->second)) return *value;
+    return fallback;
+}
+
+int32_t MojiPortalInteger(const wifi_config::Values& values,
+                          const char* id,
+                          int32_t fallback) {
+    const auto it = values.find(id);
+    if (it == values.end()) return fallback;
+    if (const auto* value = std::get_if<int32_t>(&it->second)) return *value;
+    return fallback;
+}
+
+bool MojiPortalBoolean(const wifi_config::Values& values,
+                       const char* id,
+                       bool fallback) {
+    const auto it = values.find(id);
+    if (it == values.end()) return fallback;
+    if (const auto* value = std::get_if<bool>(&it->second)) return *value;
+    return fallback;
+}
+
+wifi_config::Group MakeMojiWireGuardPortalGroup() {
+    using namespace wifi_config;
+    return {
+        .id = "wireguard",
+        .title = "WireGuard VPN",
+        .help = "Configure the optional WireGuard client. VPN remains disabled until explicitly enabled.",
+        .fields = {
+            {.id = "enabled", .type = FieldType::Boolean, .widget = Widget::Switch,
+             .label = "Enable WireGuard VPN",
+             .help = "Enable only after adding the Moji Public Key as a peer on your server."},
+            {.id = "key_mode", .type = FieldType::Text, .widget = Widget::Radio,
+             .label = "Moji key mode", .help = "Automatic generation is recommended. Changing key mode changes this peer identity.",
+             .required = true,
+             .options = {
+                 {"generated", std::string("generated"), "Generate on Moji"},
+                 {"manual", std::string("manual"), "Enter private key manually"},
+             }},
+            {.id = "public_key", .type = FieldType::Text, .widget = Widget::Copy,
+             .label = "Moji Public Key",
+             .help = "Copy this into the Peer section on your WireGuard Server. Reload this page after changing key mode."},
+            {.id = "private_key", .type = FieldType::Text,
+             .label = "Moji Private Key (manual mode only)",
+             .help = "Enter a 44-character Base64 key. Leave blank to keep the stored manual key. It is never shown again after saving.",
+             .max_length = 44, .clearable = true},
+            {.id = "address", .type = FieldType::Text, .label = "Moji VPN Address",
+             .help = "IPv4 address assigned to the WireGuard interface, e.g. 10.44.0.20.",
+             .max_length = 15},
+            {.id = "netmask", .type = FieldType::Text, .label = "Tunnel Netmask",
+             .max_length = 15},
+            {.id = "endpoint", .type = FieldType::Text, .label = "WireGuard Server Endpoint",
+             .help = "Server hostname or IPv4 address without the protocol prefix.",
+             .max_length = 128},
+            {.id = "peer_port", .type = FieldType::Integer, .widget = Widget::Number,
+             .label = "Server UDP Port", .min = 1, .max = 65535},
+            {.id = "peer_public_key", .type = FieldType::Text, .label = "Server Public Key",
+             .max_length = 44},
+            {.id = "preshared_key", .type = FieldType::Text,
+             .label = "Preshared Key (optional)",
+             .help = "Leave blank to preserve a saved PSK. Not required when the server does not use one.",
+             .max_length = 44, .clearable = true},
+            {.id = "clear_preshared_key", .type = FieldType::Boolean, .widget = Widget::Switch,
+             .label = "Remove stored PSK"},
+            {.id = "allowed_ip", .type = FieldType::Text, .label = "Allowed IP – Network",
+             .help = "Peer network address, e.g. 10.44.0.0.",
+             .max_length = 15},
+            {.id = "allowed_netmask", .type = FieldType::Text, .label = "Allowed IP – Netmask",
+             .max_length = 15},
+            {.id = "keepalive_seconds", .type = FieldType::Integer, .widget = Widget::Number,
+             .label = "Persistent Keepalive", .unit = "seconds",
+             .help = "25 seconds is suitable for clients behind NAT; set 0 to disable.",
+             .min = 0, .max = 65535},
+        },
+        .translations = kMojiWireGuardTranslations,
+        .load = [] {
+            auto& manager = moji_wireguard::WireGuardManager::GetInstance();
+            std::string key_error;
+            manager.EnsureGeneratedKeypair(&key_error);
+            const auto config = manager.GetPortalConfig();
+            return Values{
+                {"enabled", config.enabled},
+                {"key_mode", config.key_mode},
+                {"public_key", config.public_key},
+                {"private_key", std::string{}},
+                {"address", config.address},
+                {"netmask", config.netmask},
+                {"endpoint", config.endpoint},
+                {"peer_port", static_cast<int32_t>(config.peer_port)},
+                {"peer_public_key", config.peer_public_key},
+                {"preshared_key", std::string{}},
+                {"clear_preshared_key", false},
+                {"allowed_ip", config.allowed_ip},
+                {"allowed_netmask", config.allowed_netmask},
+                {"keepalive_seconds", static_cast<int32_t>(config.keepalive_seconds)},
+            };
+        },
+        .save = [](const Values& values) -> SaveResult {
+            auto& manager = moji_wireguard::WireGuardManager::GetInstance();
+            auto config = manager.GetPortalConfig();
+            config.enabled = MojiPortalBoolean(values, "enabled", config.enabled);
+            config.key_mode = MojiPortalString(values, "key_mode", config.key_mode);
+            config.address = MojiPortalString(values, "address", config.address);
+            config.netmask = MojiPortalString(values, "netmask", config.netmask);
+            config.endpoint = MojiPortalString(values, "endpoint", config.endpoint);
+            config.peer_port = static_cast<uint16_t>(MojiPortalInteger(
+                values, "peer_port", static_cast<int32_t>(config.peer_port)));
+            config.peer_public_key = MojiPortalString(values, "peer_public_key", config.peer_public_key);
+            config.allowed_ip = MojiPortalString(values, "allowed_ip", config.allowed_ip);
+            config.allowed_netmask = MojiPortalString(values, "allowed_netmask", config.allowed_netmask);
+            config.keepalive_seconds = static_cast<uint16_t>(MojiPortalInteger(
+                values, "keepalive_seconds", static_cast<int32_t>(config.keepalive_seconds)));
+
+            const auto private_it = values.find("private_key");
+            const bool private_submitted = private_it != values.end();
+            const std::string private_key = MojiPortalString(values, "private_key", {});
+            const auto psk_it = values.find("preshared_key");
+            bool psk_submitted = psk_it != values.end();
+            std::string psk = MojiPortalString(values, "preshared_key", {});
+            if (MojiPortalBoolean(values, "clear_preshared_key", false)) {
+                psk.clear();
+                psk_submitted = true;
+            }
+
+            std::string error;
+            if (!manager.SavePortalConfig(config, private_key, private_submitted,
+                                          psk, psk_submitted, &error)) {
+                const std::string field = (private_submitted && config.key_mode == "manual")
+                                              ? "private_key" : "enabled";
+                return {field, error};
+            }
+            return {};
+        },
+    };
+}
+'''
 
 
 def patch_wireguard_app_tick(repo: Path) -> None:
@@ -2801,6 +3044,7 @@ def main() -> int:
         raise RuntimeError(f"Could not identify board .cc file in {board_dir}")
     patch_ota_utc(repo)
     patch_wireguard_dependency(repo)
+    patch_wireguard_portal(repo)
     patch_wireguard_app_tick(repo)
     patch_board_source(source, board, profile["board_class"])
     return 0
