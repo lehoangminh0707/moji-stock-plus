@@ -27,7 +27,9 @@ Validation:
 - Shell script syntax: PASS.
 - Compose YAML parse: PASS.
 - Synthetic source fixture patch + idempotence: PASS.
-- Synthetic C++ syntax check against mocked LVGL/MCP interfaces: PASS (not an ESP-IDF compile).
+- Synthetic C++ syntax check against mocked LVGL/MCP interfaces: PASS for the existing overlay baseline (not an ESP-IDF compile).
+- New Pomodoro header and Wellness C++ headers: lexical delimiter scan PASS; this does not prove compiler/API compatibility.
+- Python patcher: lexical delimiter scan PASS; Python py_compile and fixture execution are still required in the Docker environment.
 - ESP-IDF C++ firmware compile: NOT RUN.
 - Docker image/build: NOT RUN (Docker CLI unavailable in creation environment).
 - Flash/device hardware test: NOT RUN.
