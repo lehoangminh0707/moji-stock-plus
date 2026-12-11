@@ -211,11 +211,39 @@ public:
         if (was_break) {
             snoozed_ = false;
             ResetBreakCountdownLocked();
-            if (focus_enabled_) {
+            if (focus_enabled_ && !pomodoro_mode_active_) {
                 focus_after_break_sec_ = 5 * 60;
             }
         }
         return true;
+    }
+
+    // Pomodoro owns work/break timing while active. Keep the legacy Smart Break
+    // configuration intact, but suspend its countdown and queued break popup.
+    void SetPomodoroMode(bool active) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        EnsureInitLocked();
+        if (pomodoro_mode_active_ == active) return;
+        pomodoro_mode_active_ = active;
+        if (active) {
+            focus_after_break_sec_ = -1;
+            pending_alerts_.erase(
+                std::remove_if(pending_alerts_.begin(), pending_alerts_.end(),
+                               [](const ActiveAlert& a) { return a.kind == AlertKind::Break; }),
+                pending_alerts_.end());
+            if (alert_.active && alert_.kind == AlertKind::Break) {
+                alert_ = ActiveAlert{};
+                alert_dirty_ = true;
+            }
+        } else {
+            ResetBreakCountdownLocked();
+            focus_after_break_sec_ = -1;
+        }
+    }
+
+    bool IsPomodoroMode() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return pomodoro_mode_active_;
     }
 
     static std::string FormatRatio(const BreathingPattern& p) {
@@ -773,7 +801,7 @@ public:
 
     bool FormatBreakChip(char* buf, size_t size) const {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (!break_enabled_ || breathing_active_ || alert_.active) {
+        if (!break_enabled_ || pomodoro_mode_active_ || breathing_active_ || alert_.active) {
             if (size > 0) buf[0] = '\0';
             return false;
         }
@@ -1010,7 +1038,7 @@ private:
                 if (was_break) {
                     snoozed_ = false;
                     ResetBreakCountdownLocked();
-                    if (focus_enabled_) focus_after_break_sec_ = 5 * 60;
+                    if (focus_enabled_ && !pomodoro_mode_active_) focus_after_break_sec_ = 5 * 60;
                 }
             }
         }
@@ -1077,7 +1105,7 @@ private:
         // Quiet hours defer every queued alert; nothing is consumed until quiet ends.
         if (quiet) return;
 
-        if (focus_enabled_ && focus_after_break_sec_ > 0) {
+        if (!pomodoro_mode_active_ && focus_enabled_ && focus_after_break_sec_ > 0) {
             focus_after_break_sec_ -= step_sec;
             if (focus_after_break_sec_ <= 0) {
                 focus_after_break_sec_ = -1;
@@ -1089,7 +1117,7 @@ private:
         }
 
         // Smart break remains counted while quiet; its alert is deferred by the queue.
-        if (break_enabled_) {
+        if (break_enabled_ && !pomodoro_mode_active_) {
             break_rem_sec_ -= step_sec;
             if (break_rem_sec_ <= 0) {
                 char msg[96];
@@ -1374,6 +1402,9 @@ private:
     BreathPhase breathing_phase_ = BreathPhase::Inhale;
     int64_t breathing_phase_start_us_ = 0;
     bool breathing_phase_announced_ = false;
+
+    // Pomodoro session temporarily owns work/break scheduling.
+    bool pomodoro_mode_active_ = false;
 
     // Active Alert Banner
     ActiveAlert alert_{};
