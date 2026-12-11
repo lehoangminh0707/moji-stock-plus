@@ -12,6 +12,12 @@ Overlay features:
 - Weather page populated by MCP input (no direct weather HTTP client).
 - Assistant page and page manager.
 - MCP set_page, next_page, set_auto_rotate, set_weather, set_emotion.
+- Pomodoro engine: 25-minute Focus, 5-minute short break, 15-minute long break after 4 completed Focus sessions; manual phase confirmation; pause/resume/status; optional task label.
+- Pomodoro overlay on the Moji LCD with remaining time, phase progress and completed-session count.
+- Breathing Coach is suggested during Pomodoro breaks, never auto-started.
+- Pomodoro uses esp_timer monotonic time and the existing Application notification/sound wrapper; no direct codec or AudioService changes.
+- Pomodoro mode pauses the legacy Smart Break countdown while Reminder Scheduler retains personal and wellness reminders.
+- MCP self.pomodoro.control: start, pause, resume, confirm, stop, reset, status.
 - Preserve upstream status/connectivity/chat overlays above dashboard.
 - Dashboard is shown in Standby and suspended while device is listening/speaking or displaying non-neutral emotion/chat content.
 - Keep upstream audio, codec, GPIO, network, partition and OTA drivers unchanged.
