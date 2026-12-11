@@ -2874,6 +2874,7 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
         field_anchor
         + "    // " + marker + ": expire only the no-user-speech wait, not ASR/LLM/TTS processing.\n"
         + "    bool moji_listening_timeout_active_ = false;\n"
+        + "    bool moji_listening_timeout_pending_ = false;\n"
         + "    std::atomic<bool> moji_listening_input_detected_{false};\n",
         1,
     )
@@ -2890,10 +2891,9 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
         xEventGroupSetBits(event_group_, MAIN_EVENT_VAD_CHANGE);
     };""",
         """    callbacks.on_vad_change = [this](bool speaking) {
-        // Latch the first real voice activity after the listening prompt has drained.
-        // This callback runs on the audio path, so only a short atomic store is added.
-        if (speaking && GetDeviceState() == kDeviceStateListening &&
-            audio_service_.IsPlaybackIdle()) {
+        // Only latch VAD here. The 1Hz application loop handles prompt-drain grace,
+        // keeping queue locks and display/protocol work off the real-time audio callback.
+        if (speaking && GetDeviceState() == kDeviceStateListening) {
             moji_listening_input_detected_.store(true, std::memory_order_relaxed);
         }
         xEventGroupSetBits(event_group_, MAIN_EVENT_VAD_CHANGE);
@@ -2908,6 +2908,7 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
         """    DeviceState new_state = state_machine_.GetState();
     clock_ticks_ = 0;
     moji_listening_timeout_active_ = false;
+    moji_listening_timeout_pending_ = false;
     moji_listening_input_detected_.store(false, std::memory_order_relaxed);""",
         "state-change timeout reset",
     )
@@ -2923,10 +2924,14 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
         return;
     }
 
-    // Start a 30-second no-speech window only for AutoStop mode. Once VAD detects
-    // user speech, leave the session open for server-side ASR/LLM/TTS to complete.
+    // Start a 30-second no-speech window only for AutoStop mode. If the listening
+    // prompt is played, begin counting after its playback queue has drained.
+    const bool prompt_will_play = play_popup_on_listening_;
     moji_listening_input_detected_.store(false, std::memory_order_relaxed);
-    moji_listening_timeout_active_ = (listening_mode_ == kListeningModeAutoStop);
+    moji_listening_timeout_active_ =
+        (listening_mode_ == kListeningModeAutoStop) && !prompt_will_play;
+    moji_listening_timeout_pending_ =
+        (listening_mode_ == kListeningModeAutoStop) && prompt_will_play;
     clock_ticks_ = 0;
 
     // Send the start listening command""",
@@ -2943,8 +2948,19 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
             clock_ticks_++;
             auto display = Board::GetInstance().GetDisplay();
 
-            // MOJI_LISTENING_IDLE_TIMEOUT_30S: 30s is only the no-user-speech wait after wake-up.
-            // It does not cap server response time or interrupt an utterance/reply.
+            // MOJI_LISTENING_IDLE_TIMEOUT_30S: start the countdown after the prompt drains.
+            // Do this on the application loop, not in the real-time audio callback.
+            if (moji_listening_timeout_pending_ &&
+                GetDeviceState() == kDeviceStateListening &&
+                audio_service_.IsPlaybackIdle()) {
+                moji_listening_timeout_pending_ = false;
+                moji_listening_timeout_active_ = true;
+                moji_listening_input_detected_.store(false, std::memory_order_relaxed);
+                clock_ticks_ = 0;
+            }
+
+            // 30s is only the no-user-speech wait after wake-up. It does not cap
+            // server response time or interrupt an utterance/reply.
             if (moji_listening_timeout_active_ &&
                 listening_mode_ == kListeningModeAutoStop &&
                 GetDeviceState() == kDeviceStateListening &&
