@@ -1290,13 +1290,20 @@ private:
                 const auto ptick = moji_pomodoro::PomodoroManager::GetInstance().Tick();
                 self->UpdatePomodoroOverlayUi();
                 if (ptick.transition_due) {
-                    self->TriggerWellnessSound(Lang::Sounds::OGG_EXCLAMATION);
-                    const std::string toast = ptick.message;
-                    Application::GetInstance().Schedule([self, toast]() {
-                        if (self != nullptr) {
-                            self->ShowNotification(toast.c_str(), 5000);
-                        }
-                    });
+                    // If the user is running Breathing Coach, let that audio/UI
+                    // finish first. The Pomodoro phase remains pending for BOOT/MCP.
+                    const bool breathing_active =
+                        moji_wellness::WellnessManager::GetInstance()
+                            .GetBreathingSnapshot().active;
+                    if (!breathing_active) {
+                        self->TriggerWellnessSound(Lang::Sounds::OGG_EXCLAMATION);
+                        const std::string toast = ptick.message;
+                        Application::GetInstance().Schedule([self, toast]() {
+                            if (self != nullptr) {
+                                self->ShowNotification(toast.c_str(), 5000);
+                            }
+                        });
+                    }
                 }
                 const auto wtick = moji_wellness::WellnessManager::GetInstance().Tick();
                 if (wtick.alert_changed) {
