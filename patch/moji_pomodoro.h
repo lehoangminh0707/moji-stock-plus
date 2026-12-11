@@ -182,11 +182,14 @@ public:
         const char* next = PhaseName(s.next_phase);
         const int mm = s.remaining_seconds / 60;
         const int ss = s.remaining_seconds % 60;
+        const bool focus_is_active =
+            s.phase == Phase::Focus &&
+            (s.state == State::Running || s.state == State::Paused);
+        const int session_index = std::min(
+            s.completed_in_cycle + (focus_is_active ? 1 : 0), kSessionsPerCycle);
         std::snprintf(buf, sizeof(buf),
                       "Pomodoro: %s | %s | %02d:%02d | phiên %d/%d | hoàn thành %d",
-                      state, phase, mm, ss,
-                      std::min(s.completed_in_cycle + (s.phase == Phase::Focus &&
-                          s.state != State::AwaitingTransition ? 1 : 0), kSessionsPerCycle),
+                      state, phase, mm, ss, session_index,
                       kSessionsPerCycle, s.completed_total);
         std::string out(buf);
         if (s.state == State::AwaitingTransition) {
