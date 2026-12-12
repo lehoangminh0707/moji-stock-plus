@@ -37,7 +37,7 @@ Mặc định chọn model **`wn9_alexa`** – câu đánh thức **“Alexa”*
 
 ## WireGuard VPN Client (nhánh thử nghiệm)
 
-Nhánh `feature/moji-wireguard` bổ sung WireGuard Client tùy chọn cho Moji ESP32-S3. VPN mặc định OFF, không thay đổi default network interface, không tạo task FreeRTOS riêng và không can thiệp AudioService/WakeNet.
+Nhánh `feature/moji-wireguard` bổ sung WireGuard Client tùy chọn cho Moji ESP32-S3. VPN mặc định OFF cho tới khi người dùng bật hoặc Auto Provisioning nhận được profile hợp lệ; không thay đổi default network interface và không can thiệp AudioService/WakeNet. HTTP downloader chạy trong một FreeRTOS task riêng.
 
 - Cấu hình trong Wi-Fi captive portal hiện có: nhóm **WireGuard VPN** trong Advanced Settings.
 - Hai chế độ quản lý key: **tự sinh Private/Public Key trên Moji** hoặc **nhập Private Key thủ công**.
