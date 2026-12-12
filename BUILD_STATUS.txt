@@ -34,7 +34,7 @@ WireGuard feature branch status (feature/moji-wireguard):
 - Portal shows a copyable Moji Public Key; stored private/PSK values are not returned to the browser. PSK can be explicitly cleared.
 - Portal can save an incomplete VPN draft while disabled; enabling requires complete validated peer/network fields.
 - Added NVS configuration, MCP configure/control/status tools, Wi-Fi/time readiness checks, retry/reconnect state machine.
-- VPN defaults OFF; manager tick uses the existing one-second Application main-loop event; no new FreeRTOS task or audio callback integration.
+- VPN defaults OFF until explicitly enabled or a valid Auto Provisioning profile is applied; manager tick uses the existing one-second Application event. HTTP download uses a dedicated FreeRTOS task and does not run in the audio callback.
 - Uses lwIP tcpip_callback_wait() for WireGuard APIs that operate on lwIP state.
 - Does not set the WireGuard interface as the system default.
 - Routing limitation: outbound route is derived from WireGuard address/netmask; only one AllowedIP subnet is exposed by the initial MCP configure tool. Full-tunnel netmask 0.0.0.0 is rejected.
