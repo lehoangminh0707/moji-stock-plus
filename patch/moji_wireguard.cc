@@ -11,7 +11,6 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
-#include "moji_wireguard.h"
 #include "lwip/err.h"
 #include "lwip/ip4_addr.h"
 #include "lwip/tcpip.h"
