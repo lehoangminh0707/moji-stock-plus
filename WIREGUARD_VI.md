@@ -132,3 +132,48 @@ Status không trả về private key hay preshared key.
 10. So sánh nhận diện wake word, thời gian mở audio channel và độ trễ TTS khi VPN OFF/ON.
 
 **Tình trạng hiện tại:** đã tạo mã tích hợp và patcher. Chưa có kết quả clean Docker build, handshake với server thật, hoặc kiểm thử trên phần cứng Moji; không được xem nhánh này là firmware đã xác nhận hoạt động cho tới khi hoàn tất các bước trên.
+
+## WireGuard Auto Provisioning qua HTTP (đang thử nghiệm)
+
+Moji tự kiểm tra profile sau khi kết nối Wi-Fi và tải file .conf từ:
+
+http://192.168.1.100:8080/wg/{DEVICE_ID}-{SSID}.conf
+
+- DEVICE_ID: địa chỉ MAC Wi-Fi STA đầy đủ, viết 12 ký tự HEX in hoa, không dấu phân cách.
+- SSID: SSID đang kết nối; các ký tự đặc biệt được URL-encode khi tạo request.
+- Ví dụ: MAC A1B2C3D4E5F6, SSID Home WiFi → file A1B2C3D4E5F6-Home%20WiFi.conf.
+- HTTP GET chạy trong FreeRTOS task riêng, timeout 7 giây, giới hạn file 16 KiB, kiểm tra lại mỗi 60 giây. Không chạy HTTP đồng bộ trong audio/application tick.
+- Profile chỉ được áp dụng sau khi parse và validate toàn bộ. HTTP 404, timeout, file rỗng, file quá lớn hoặc directive sai sẽ giữ nguyên cấu hình đang dùng.
+- Nếu file có PrivateKey, firmware dùng key trong file. Nếu bỏ dòng này, firmware dùng Private Key đang lưu trên Moji; nếu chưa có key local thì profile bị từ chối.
+- File hợp lệ sẽ được lưu vào NVS và tự bật VPN. Sau khi người dùng chủ động tắt VPN trong Portal/MCP, auto-provisioning không tự bật lại profile đã cấu hình.
+- Nội dung file được so sánh trong RAM để tránh apply lặp lại khi server không đổi; sau reboot, thiết bị sẽ tải và áp dụng lại profile.
+
+### Định dạng .conf được hỗ trợ
+
+Một Interface và đúng một Peer; một IPv4 CIDR cho Address và một IPv4 CIDR cho AllowedIPs:
+
+    [Interface]
+    PrivateKey = <MOJI_PRIVATE_KEY>  # tùy chọn; bỏ dòng để dùng key lưu trên Moji
+    Address = 10.44.0.20/24
+    DNS = 10.44.0.1                  # được nhận nhưng chưa thay đổi DNS hệ thống
+
+    [Peer]
+    PublicKey = <SERVER_PUBLIC_KEY>
+    PresharedKey = <OPTIONAL_PRESHARED_KEY>
+    Endpoint = 192.168.1.100:51820
+    AllowedIPs = 10.44.0.0/24
+    PersistentKeepalive = 25
+
+Parser từ chối nhiều Peer, nhiều Address/AllowedIPs, IPv6, nhiều CIDR, Full Tunnel 0.0.0.0/0 và directive không được hỗ trợ. Bản đầu chỉ xử lý IPv4, một Peer và một AllowedIPs subnet theo giới hạn route của manager hiện tại.
+
+### Lưu ý bảo mật HTTP
+
+HTTP truyền dữ liệu không mã hóa và không xác thực. Nếu file chứa PrivateKey hoặc PresharedKey, các khóa này có thể bị đọc hoặc thay đổi bởi thiết bị khác trên đường truyền. Chỉ dùng HTTP trong LAN thử nghiệm tin cậy; không publish endpoint ra Internet hoặc dùng trên Wi-Fi công cộng. Khi chuyển production cần HTTPS có xác thực thiết bị, kiểm tra chứng thư và/hoặc chữ ký số của profile. Không đưa file config có khóa thật vào Git.
+
+Server cần phục vụ file tĩnh đúng tên, ví dụ:
+
+    /var/www/html/wg/
+      A1B2C3D4E5F6-Home.conf
+      A1B2C3D4E5F6-Office.conf
+
+Không dùng riêng SSID làm tên file vì nhiều thiết bị cùng Wi-Fi phải có key/IP/peer riêng.
