@@ -2839,10 +2839,10 @@ def patch_ota_utc(repo: Path) -> None:
 
 
 def patch_listening_idle_timeout_30s(repo: Path) -> None:
-    """Close an AutoStop listening session after 30s with no detected user speech.
+    """Close AutoStop listening after 30s on initial wake, or 8s after an AI reply.
 
-    This is deliberately separate from Protocol::IsTimeout(): that 120s value is
-    an audio-channel receive-health check, not the user's no-speech wait window.
+    The shorter post-reply window begins only after reply playback has drained.
+    This is separate from Protocol::IsTimeout(), the audio-channel health check.
     """
     header_path = repo / "main" / "application.h"
     source_path = repo / "main" / "application.cc"
@@ -2875,6 +2875,9 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
         + "    // " + marker + ": expire only the no-user-speech wait, not ASR/LLM/TTS processing.\n"
         + "    bool moji_listening_timeout_active_ = false;\n"
         + "    bool moji_listening_timeout_pending_ = false;\n"
+        + "    int moji_listening_timeout_seconds_ = 30;\n"
+        + "    DeviceState moji_last_handled_state_ = kDeviceStateUnknown;\n"
+        + "    bool moji_post_reply_listening_ = false;\n"
         + "    std::atomic<bool> moji_listening_input_detected_{false};\n",
         1,
     )
@@ -2906,6 +2909,9 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
     source_text = replace_once(
         source_text,
         """    DeviceState new_state = state_machine_.GetState();
+    moji_post_reply_listening_ =
+        (new_state == kDeviceStateListening && moji_last_handled_state_ == kDeviceStateSpeaking);
+    moji_last_handled_state_ = new_state;
     clock_ticks_ = 0;""",
         """    DeviceState new_state = state_machine_.GetState();
     clock_ticks_ = 0;
@@ -2929,6 +2935,7 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
     // Start a 30-second no-speech window only for AutoStop mode. If the listening
     // prompt is played, begin counting after its playback queue has drained.
     const bool prompt_will_play = play_popup_on_listening_;
+    moji_listening_timeout_seconds_ = moji_post_reply_listening_ ? 8 : 30;
     moji_listening_input_detected_.store(false, std::memory_order_relaxed);
     moji_listening_timeout_active_ =
         (listening_mode_ == kListeningModeAutoStop) && !prompt_will_play;
@@ -2962,16 +2969,17 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
                 clock_ticks_ = 0;
             }
 
-            // 30s is only the no-user-speech wait after wake-up. It does not cap
-            // server response time or interrupt an utterance/reply.
+            // This timeout only waits for a new utterance; it never caps server response
+            // time or interrupts speech/ASR/LLM/TTS processing.
             if (moji_listening_timeout_active_ &&
                 listening_mode_ == kListeningModeAutoStop &&
                 GetDeviceState() == kDeviceStateListening &&
                 !moji_listening_input_detected_.load(std::memory_order_relaxed) &&
-                clock_ticks_ >= 30) {
+                clock_ticks_ >= moji_listening_timeout_seconds_) {
                 moji_listening_timeout_active_ = false;
-                ESP_LOGI(TAG, "No user speech within 30 seconds; closing listening session");
-                display->ShowNotification("Hết 30 giây chờ giọng nói", 2500);
+                ESP_LOGI(TAG, "No user speech within %d seconds; closing listening session",
+                         moji_listening_timeout_seconds_);
+                display->ShowNotification("Đã kết thúc lượt nghe", 2000);
                 if (protocol_ != nullptr) {
                     protocol_->CloseAudioChannel();
                 } else {
@@ -2985,7 +2993,7 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
 
     header_path.write_text(header_text, encoding="utf-8")
     source_path.write_text(source_text, encoding="utf-8")
-    print("[patched] 30s no-speech timeout after Alexa wake/listening start")
+    print("[patched] 30s initial-wake / 8s post-reply no-speech timeout")
 
 
 
