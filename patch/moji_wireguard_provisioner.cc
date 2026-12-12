@@ -265,7 +265,8 @@ done:
 }  // namespace
 
 void AutoProvisioningTick() {
-    if (esp_wifi_sta_get_ap_info(nullptr) != ESP_OK) return;
+    wifi_ap_record_t ap_info{};
+    if (esp_wifi_sta_get_ap_info(&ap_info) != ESP_OK) return;
     const int64_t now = esp_timer_get_time();
     std::lock_guard<std::mutex> lock(g_provision_mutex);
     if (g_task_running || (g_last_poll_us != 0 && now - g_last_poll_us < kPollIntervalUs)) return;
