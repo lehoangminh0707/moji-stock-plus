@@ -2909,11 +2909,11 @@ def patch_listening_idle_timeout_30s(repo: Path) -> None:
     source_text = replace_once(
         source_text,
         """    DeviceState new_state = state_machine_.GetState();
+    clock_ticks_ = 0;""",
+        """    DeviceState new_state = state_machine_.GetState();
     moji_post_reply_listening_ =
         (new_state == kDeviceStateListening && moji_last_handled_state_ == kDeviceStateSpeaking);
     moji_last_handled_state_ = new_state;
-    clock_ticks_ = 0;""",
-        """    DeviceState new_state = state_machine_.GetState();
     clock_ticks_ = 0;
     moji_listening_timeout_active_ = false;
     moji_listening_timeout_pending_ = false;
