@@ -43,3 +43,10 @@ WireGuard feature branch status (feature/moji-wireguard):
 - ESP-IDF 6.0.2 compile / clean Docker build with WireGuard: NOT RUN.
 - WireGuard server handshake / remote subnet traffic test: NOT RUN.
 - Moji hardware smoke test and Alexa latency comparison with VPN OFF/ON: NOT RUN.
+
+- Added HTTP Auto Provisioning: GET http://192.168.1.100:8080/wg/{DEVICE_ID}-{SSID}.conf; DEVICE_ID is the full Wi-Fi STA MAC (12 uppercase hex chars), SSID path segment is percent-encoded.
+- HTTP download runs in a dedicated FreeRTOS task, 7-second timeout, 16 KiB maximum body, 60-second poll interval; not in the audio/application tick.
+- Parses one [Interface] and one [Peer], one IPv4 Address CIDR and one IPv4 AllowedIPs CIDR; supports optional PrivateKey (otherwise reuses stored Moji key), PresharedKey, Endpoint and PersistentKeepalive; DNS is accepted but ignored.
+- Invalid/missing/oversized profiles are rejected without replacing the current valid configuration. A valid profile is applied to NVS and enables the tunnel. An explicit user disable is respected.
+- Auto Provisioning parser currently rejects IPv6, multiple peers/CIDRs, full tunnel, and unknown directives. HTTP has no transport confidentiality/authentication; LAN testing only.
+- Auto Provisioning C++ compile, clean ESP-IDF build, HTTP integration test, WireGuard handshake and hardware test: NOT RUN.
