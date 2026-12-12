@@ -2664,7 +2664,7 @@ def copy_support_files(board_dir: Path) -> None:
     for src in sorted(fonts_dir.iterdir()):
         if src.is_file() and src.suffix in {".c", ".h"}:
             shutil.copy2(src, board_dir / src.name)
-    for hdr_name in ("lunar_calendar.h", "moji_weather.h", "moji_media_player.h", "moji_wellness.h", "moji_wireguard.h", "moji_wireguard.cc"):
+    for hdr_name in ("lunar_calendar.h", "moji_weather.h", "moji_media_player.h", "moji_wellness.h", "moji_wireguard.h", "moji_wireguard.cc", "moji_wireguard_provisioner.cc"):
         hdr_path = patch_dir / hdr_name
         if not hdr_path.is_file():
             raise RuntimeError(f"Required Moji header not found: {hdr_path}")
@@ -2779,7 +2779,7 @@ def patch_wireguard_dependency(repo: Path) -> None:
     if cmake_anchor not in cmake:
         raise RuntimeError(f"Could not find MAIN_PRIV_REQUIRES_EXTRA anchor in {cmake_path}")
     changed = False
-    for component in ("esphome__wireguard", "esphome__libsodium"):
+    for component in ("esphome__wireguard", "esphome__libsodium", "esp_http_client", "esp_mac"):
         if component not in cmake:
             requirement = f"list(APPEND MAIN_PRIV_REQUIRES_EXTRA {component})"
             cmake = cmake.replace(cmake_anchor, cmake_anchor + "\n" + requirement, 1)
