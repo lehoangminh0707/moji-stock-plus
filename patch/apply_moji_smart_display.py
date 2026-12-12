@@ -2779,7 +2779,7 @@ def patch_wireguard_dependency(repo: Path) -> None:
     if cmake_anchor not in cmake:
         raise RuntimeError(f"Could not find MAIN_PRIV_REQUIRES_EXTRA anchor in {cmake_path}")
     changed = False
-    for component in ("esphome__wireguard", "esphome__libsodium", "esp_http_client", "esp_mac"):
+    for component in ("esphome__wireguard", "esphome__libsodium", "esp_http_client", "esp_hw_support"):
         if component not in cmake:
             requirement = f"list(APPEND MAIN_PRIV_REQUIRES_EXTRA {component})"
             cmake = cmake.replace(cmake_anchor, cmake_anchor + "\n" + requirement, 1)
