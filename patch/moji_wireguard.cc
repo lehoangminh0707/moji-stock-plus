@@ -11,6 +11,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "moji_wireguard.h"
 #include "lwip/err.h"
 #include "lwip/ip4_addr.h"
 #include "lwip/tcpip.h"
@@ -413,6 +414,51 @@ bool WireGuardManager::SavePortalConfig(const PortalConfigSnapshot& requested,
     return true;
 }
 
+bool WireGuardManager::ApplyProvisionedConfig(const std::string& address,
+                                                     const std::string& netmask,
+                                                     const std::string& file_private_key,
+                                                     const std::string& endpoint,
+                                                     uint16_t peer_port,
+                                                     const std::string& peer_public_key,
+                                                     const std::string& preshared_key,
+                                                     const std::string& allowed_ip,
+                                                     const std::string& allowed_netmask,
+                                                     uint16_t keepalive_seconds,
+                                                     std::string* error) {
+    std::string selected_private_key = file_private_key;
+    std::string previous_key_mode;
+    if (selected_private_key.empty()) {
+        {
+            std::lock_guard<std::mutex> lock(ManagerMutex());
+            selected_private_key = config_.private_key;
+            previous_key_mode = key_mode_;
+        }
+        if (selected_private_key.empty()) {
+            if (previous_key_mode == "manual") {
+                if (error != nullptr) *error = "The downloaded profile omits PrivateKey and no local manual key is stored.";
+                return false;
+            }
+            if (!EnsureGeneratedKeypair(error)) return false;
+            std::lock_guard<std::mutex> lock(ManagerMutex());
+            selected_private_key = config_.private_key;
+            previous_key_mode = key_mode_;
+        }
+    }
+
+    if (!Configure(address, netmask, selected_private_key, endpoint, peer_port,
+                   peer_public_key, preshared_key, allowed_ip, allowed_netmask,
+                   keepalive_seconds, error)) {
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(ManagerMutex());
+        key_mode_ = file_private_key.empty() ? previous_key_mode : "manual";
+        Settings settings(SETTINGS_NS, true);
+        settings.SetString("key_mode", key_mode_);
+    }
+    return Enable(error);
+}
+
 bool WireGuardManager::Enable(std::string* error) {
     std::lock_guard<std::mutex> lock(ManagerMutex());
     if (!configured_ || !IsConfigured()) {
@@ -535,6 +581,7 @@ void WireGuardManager::TcpipOperation(void* context) {
 }
 
 void WireGuardManager::Tick() {
+    AutoProvisioningTick();
     std::lock_guard<std::mutex> lock(ManagerMutex());
     if (!enabled_) {
         return;
