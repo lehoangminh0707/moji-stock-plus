@@ -49,6 +49,18 @@ public:
                           bool preshared_key_submitted,
                           std::string* error = nullptr);
 
+    bool ApplyProvisionedConfig(const std::string& address,
+                               const std::string& netmask,
+                               const std::string& file_private_key,
+                               const std::string& endpoint,
+                               uint16_t peer_port,
+                               const std::string& peer_public_key,
+                               const std::string& preshared_key,
+                               const std::string& allowed_ip,
+                               const std::string& allowed_netmask,
+                               uint16_t keepalive_seconds,
+                               std::string* error = nullptr);
+
     bool Enable(std::string* error = nullptr);
     void Disable();
     void Tick();
@@ -108,5 +120,8 @@ private:
     wireguard_config_t wg_config_{};
     wireguard_ctx_t wg_context_{};
 };
+
+// Called from the existing one-second application tick. Network I/O runs in its own task.
+void AutoProvisioningTick();
 
 }  // namespace moji_wireguard
