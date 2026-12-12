@@ -43,14 +43,16 @@ Nhánh `feature/moji-wireguard` bổ sung WireGuard Client tùy chọn cho Moji 
 - Hai chế độ quản lý key: **tự sinh Private/Public Key trên Moji** hoặc **nhập Private Key thủ công**.
 - Public Key của Moji được hiển thị qua nút Copy để thêm Peer trên WireGuard Server; Private Key và PSK đã lưu không được trả về trang Setup.
 - MCP: `self.wireguard.configure`, `self.wireguard.control`, `self.wireguard.status`.
-- Chờ Wi-Fi và system clock đồng bộ trước khi kết nối.
-- Hỗ trợ một peer và một AllowedIP subnet trong bản đầu.
+- Tự tải WireGuard profile .conf qua HTTP theo MAC Wi-Fi STA + SSID: /wg/{DEVICE_ID}-{SSID}.conf; hỗ trợ PrivateKey trong file hoặc dùng key lưu trên Moji.
+- File được parse/validate trước khi apply; tải lỗi không ghi đè profile hợp lệ. HTTP polling chạy ở task riêng, mỗi 60 giây.
+- Chờ Wi-Fi và system clock đồng bộ trước khi khởi tạo tunnel.
+- Hỗ trợ một peer và một AllowedIP IPv4 subnet trong bản đầu.
 - Không chấp nhận netmask `0.0.0.0` để tránh Full Tunnel.
 - Key được lưu NVS; bật NVS/Flash Encryption khi triển khai thật.
 
 **Giới hạn định tuyến:** ESP WireGuard trên lwIP không có static route CIDR tùy ý. Outbound route được suy ra từ `address/netmask`; subnet AllowedIP phải được bao phủ bởi mạng đó. Đọc [WIREGUARD_VI.md](WIREGUARD_VI.md) trước khi cấp cấu hình thật.
 
-Tích hợp Portal và key management đã được thêm vào mã/patcher; chưa có clean Docker build, handshake với server thật hoặc thử nghiệm phần cứng. Không xem đây là firmware đã xác nhận production trước các bước kiểm thử đó.
+Tích hợp Portal, key management và HTTP Auto Provisioning đã được thêm vào mã/patcher; chưa có clean Docker build, HTTP server thật, handshake hoặc thử nghiệm phần cứng. Không xem đây là firmware đã xác nhận production trước các bước kiểm thử đó.
 
 ## 2. Yêu cầu máy build
 
