@@ -1270,9 +1270,19 @@ private:
     }
 
     void TriggerWellnessSound(const std::string_view& sound) {
-        // Non-reminder cues use the same serialized audio path. Reminder alerts
-        // are queued separately with a dedupe key and are never discarded when busy.
-        EnqueueWellnessAudio(sound, {});
+        // Breathing phase ticks are transient cues, not reminders. Skip them while
+        // a conversation/media session is active so stale cues cannot build a backlog.
+        if (sound.empty()) return;
+        auto& app = Application::GetInstance();
+        const auto state = app.GetDeviceState();
+        if (state == kDeviceStateSpeaking || state == kDeviceStateListening ||
+            state == kDeviceStateUpgrading ||
+            moji_media::MojiMediaPlayer::GetInstance().IsPlaying()) {
+            return;
+        }
+        const auto address = reinterpret_cast<uintptr_t>(sound.data());
+        const uint32_t key = 0xE0000000u | (static_cast<uint32_t>(address) & 0x0FFFFFFFu);
+        EnqueueWellnessAudio(sound, {}, key);
     }
 
     void ProcessWellnessAudioQueue() {
@@ -1429,7 +1439,7 @@ private:
                     self->UpdateWellnessChipUi();
                 }
                 if (wtick.play_complete_sound) {
-                    self->TriggerWellnessSound(Lang::Sounds::OGG_SUCCESS);
+                    self->EnqueueWellnessAudio(Lang::Sounds::OGG_SUCCESS, {}, 0xD0000002u);
                 } else if (wtick.play_alert_sound) {
                     self->EnqueueWellnessAlertAudio();
                 } else if (wtick.play_phase_sound) {
