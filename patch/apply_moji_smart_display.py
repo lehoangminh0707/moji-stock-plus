@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -2916,9 +2917,19 @@ def copy_support_files(board_dir: Path) -> None:
             raise RuntimeError(f"Required Moji header not found: {hdr_path}")
         shutil.copy2(hdr_path, board_dir / hdr_name)
 
+    # Generate original chimes before CMake performs file(GLOB) over EMBED_FILES.
+    common_source = patch_dir / "sounds" / "common"
+    common_source.mkdir(parents=True, exist_ok=True)
+    generator = patch_dir / "generate_moji_chimes.py"
+    if not generator.is_file():
+        raise RuntimeError(f"Moji chime generator not found: {generator}")
+    subprocess.run(
+        [sys.executable, str(generator), "--output-dir", str(common_source)],
+        check=True,
+    )
+
     # Copy embedded Opus reminder assets before CMake collects EMBED_FILES.
     main_dir = board_dir.parents[2]
-    common_source = patch_dir / "sounds" / "common"
     common_target = main_dir / "assets" / "common"
     common_target.mkdir(parents=True, exist_ok=True)
     if common_source.is_dir():
