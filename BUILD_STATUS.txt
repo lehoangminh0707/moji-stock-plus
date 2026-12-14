@@ -8,7 +8,7 @@ Language: vi-VN
 Docker base: espressif/idf:v6.0.2
 
 Overlay features:
-- Instantiate the board's circular CustomLcdDisplay instead of base SpiLcdDisplay.
+- Instantiate the shared CustomLcdDisplay for the selected board (circular Moji or landscape Quandong) instead of the base SpiLcdDisplay.
 - Shared display overlay supports both Movecall Moji 240x240 circular LCD and Quandong/LCDWiki 2.8-inch ILI9341 SPI 320x240 landscape LCD; the board-specific panel/audio/GPIO initialization remains upstream.
 - Dedicated Quandong build profile: `.env.quandong` -> `BOARD=quandong/esp32-s3-spi-2.8`, `BUILD_NAME=quandong-s3-dev`. The shared patcher selects the `QuandongS3DevBoard` source and applies the same dashboard/Wellness/MCP layer.
 - Digital clock page (system time, Asia/Ho_Chi_Minh offset when TZ is unset).
