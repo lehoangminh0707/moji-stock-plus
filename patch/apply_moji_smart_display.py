@@ -2,8 +2,8 @@
 """Apply Movecall Moji Smart Display + Lunar + Vietnamese + Alexa overlay to XiaoZhi v2.6.0.
 
 Narrow board-local patch: retains upstream audio/network/OTA/GPIO drivers and
-adds 5 LVGL circular standby faces (Analog default, Digital, Lunar+HoangDao,
-Weather, Fullscreen Emotion), Vietnamese fonts, BOOT double-click page switch,
+adds 5 LVGL circular standby faces (Analog, Digital, Lunar, Weather, Emotion) plus
+native XiaoZhi Assistant/chat UI, Vietnamese fonts and BOOT double-click page switch,
 and MCP controls. Safe to rerun on the same source.
 """
 from __future__ import annotations
@@ -546,21 +546,27 @@ private:
         analog_cardinal_labels_[1] = MakeLabel(analog_page_, "3", dial_dx + num_r, 0, 24, &moji_font_vi_14, lv_color_hex(0xE2E8F0));
         analog_cardinal_labels_[2] = MakeLabel(analog_page_, "6", dial_dx, num_r, 24, &moji_font_vi_14, lv_color_hex(0xE2E8F0));
         analog_cardinal_labels_[3] = MakeLabel(analog_page_, "9", dial_dx - num_r, 0, 24, &moji_font_vi_14, lv_color_hex(0xE2E8F0));
+        // The date complication occupies the six-o'clock segment on the circular face.
+        if (!is_landscape_) {
+            lv_obj_add_flag(analog_cardinal_labels_[2], LV_OBJ_FLAG_HIDDEN);
+        }
 
         // Solar + Lunar date card (top complication on circular, right card on 320x240)
+        // The round 240x240 face reserves the lower dial segment for two date lines.
+        // Landscape keeps its side complication layout.
         analog_date_pill_ = MakePill(
             analog_page_,
             is_landscape_ ? 86 : 0,
-            is_landscape_ ? -32 : -46,
-            is_landscape_ ? 128 : 154,
-            is_landscape_ ? 52 : 26,
+            is_landscape_ ? -32 : 83,
+            is_landscape_ ? 128 : 180,
+            is_landscape_ ? 52 : 38,
             is_landscape_ ? 14 : 13,
             lv_color_hex(0x111C31));
         analog_date_label_ = MakeLabel(
             analog_date_pill_,
-            "--/-- · ÂL --/--",
+            "T2 · --/--/----\nÂL --/--",
             0, 0,
-            is_landscape_ ? 120 : 148,
+            is_landscape_ ? 120 : 172,
             &moji_font_vi_14,
             lv_color_hex(0xE0F2FE));
 
@@ -671,15 +677,26 @@ private:
         lv_obj_set_style_arc_color(digital_sec_arc_, lv_color_hex(0x1B2A44), LV_PART_MAIN);
         lv_obj_set_style_arc_color(digital_sec_arc_, lv_color_hex(0xFBBF24), LV_PART_INDICATOR);
 
-        digital_date_label_ = MakeLabel(digital_page_, "Đang đồng bộ giờ...", 0, -76, 178,
-                                        &moji_font_vi_14, lv_color_hex(0xE0F2FE));
-        digital_lunar_label_ = MakeLabel(digital_page_, "ÂL --/-- · --", 0, -56, 194,
-                                         &moji_font_vi_14, lv_color_hex(0xFDE68A));
+        // Weather summary at the top, large time in the center, date and lunar date below.
+        digital_weather_label_ = MakeLabel(
+            digital_page_, "--°C · --", 24, -84, 156,
+            &moji_font_vi_14, lv_color_hex(0xE0F2FE));
+        digital_weather_icon_ = CreateWeatherIcon(digital_page_, -66, -84, 92);
+        digital_weather_stats_label_ = MakeLabel(
+            digital_page_, "Ẩm --% · Gió -- km/h", 0, -59, 204,
+            &moji_font_vi_14, lv_color_hex(0xCBD5E1));
 
-        digital_time_label_ = MakeLabel(digital_page_, "--:--", -16, -16, 154,
+        digital_time_label_ = MakeLabel(digital_page_, "--:--", -16, -4, 154,
                                         &moji_font_vi_50, lv_color_hex(0xFFFFFF));
-        digital_sec_label_ = MakeLabel(digital_page_, "00", 72, -10, 36,
+        digital_sec_label_ = MakeLabel(digital_page_, "00", 72, 2, 36,
                                        &moji_font_vi_24, lv_color_hex(0x34D399));
+
+        digital_date_label_ = MakeLabel(
+            digital_page_, "Thứ -- · --/--/----", 0, 48, 214,
+            &moji_font_vi_14, lv_color_hex(0xE0F2FE));
+        digital_lunar_label_ = MakeLabel(
+            digital_page_, "ÂL --/-- · --", 0, 72, 194,
+            &moji_font_vi_14, lv_color_hex(0xFDE68A));
 
         digital_day_badge_ = MakePill(digital_page_, 0, 28, 184, 26, 13, lv_color_hex(0x065F46));
         lv_obj_set_style_border_width(digital_day_badge_, 1, 0);
@@ -693,12 +710,8 @@ private:
                                         &moji_font_vi_14, lv_color_hex(0xFDE68A));
         lv_obj_add_flag(digital_hour_badge_, LV_OBJ_FLAG_HIDDEN);
 
-        digital_weather_label_ = MakeLabel(digital_page_, "--°C · Hồ Chí Minh", 30, 58, 126,
-                                           &moji_font_vi_14, lv_color_hex(0xE0F2FE));
-        digital_weather_icon_ = CreateWeatherIcon(digital_page_, -58, 58, 112);
-        digital_weather_stats_label_ = MakeLabel(
-            digital_page_, "Ẩm --% · Gió -- km/h", 0, 81, 172,
-            &moji_font_vi_14, lv_color_hex(0xCBD5E1));
+        // The portrait digital layout creates its weather widgets above the clock.
+        // Keep only the landscape-specific weather row here.
     }
 
     void BuildLunarPage() {
@@ -765,25 +778,26 @@ private:
         lv_obj_clear_flag(weather_ring_, LV_OBJ_FLAG_SCROLLABLE);
 
         weather_time_label_ = MakeLabel(
-            weather_page_, "--:--", 0, -76, is_landscape_ ? 220 : 160,
+            weather_page_, "--:--", 0, -82, is_landscape_ ? 220 : 160,
             &moji_font_vi_32, lv_color_hex(0xFFFFFF));
         weather_date_label_ = MakeLabel(
-            weather_page_, "--/-- · ÂL --/--", 0, -48, is_landscape_ ? 270 : 190,
+            weather_page_, "Thứ -- · --/--/----\nÂL --/--", 0, -50,
+            is_landscape_ ? 270 : 206,
             &moji_font_vi_14, lv_color_hex(0xE0F2FE));
 
-        weather_divider_ = MakePill(weather_page_, 0, -30, is_landscape_ ? 250 : 162, 1, 0,
+        weather_divider_ = MakePill(weather_page_, 0, -22, is_landscape_ ? 250 : 174, 1, 0,
                                     lv_color_hex(0x1E4E5A));
 
         weather_hero_icon_ = CreateWeatherIcon(
-            weather_page_, is_landscape_ ? -56 : -48, is_landscape_ ? 10 : 6,
-            is_landscape_ ? 155 : 140);
+            weather_page_, is_landscape_ ? -56 : -48, is_landscape_ ? 10 : 7,
+            is_landscape_ ? 155 : 132);
         weather_temp_label_ = MakeLabel(
             weather_page_, "--°C", is_landscape_ ? 38 : 32, is_landscape_ ? 8 : 4,
             is_landscape_ ? 140 : 118, &moji_font_vi_44, lv_color_hex(0xFFFFFF));
 
         weather_detail_label_ = MakeLabel(
             weather_page_, "Hồ Chí Minh · Chưa có dữ liệu",
-            0, is_landscape_ ? 48 : 42, is_landscape_ ? 288 : 198,
+            0, is_landscape_ ? 48 : 43, is_landscape_ ? 288 : 206,
             &moji_font_vi_14, lv_color_hex(0xE0F2FE));
 
         weather_humidity_pill_ = MakePill(
@@ -825,10 +839,11 @@ private:
             is_landscape_ ? 48 : LV_RADIUS_CIRCLE, lv_color_hex(0x0B1628));
 
         emotion_time_label_ = MakeLabel(
-            emotion_page_, "--:--", 0, -84, is_landscape_ ? 220 : 140,
+            emotion_page_, "--:--", 0, -86, is_landscape_ ? 220 : 140,
             &moji_font_vi_18, lv_color_hex(0xFFFFFF));
         emotion_date_label_ = MakeLabel(
-            emotion_page_, "--/-- · ÂL --/--", 0, -64, is_landscape_ ? 270 : 188,
+            emotion_page_, "Thứ -- · --/--/----\nÂL --/--", 0, -58,
+            is_landscape_ ? 270 : 204,
             &moji_font_vi_14, lv_color_hex(0xE0F2FE));
 
         eye_left_ = MakePill(emotion_page_, -eye_dx, -4, 46, 56, 20, lv_color_hex(0x38BDF8));
@@ -1587,7 +1602,7 @@ private:
         if (now < 1700000000) {
             time_synced_ = false;
             ApplyHoangDaoTheme(false, false, false);
-            lv_label_set_text(analog_date_label_, "--/-- · ÂL --/--");
+            lv_label_set_text(analog_date_label_, "Chờ đồng bộ giờ\nÂL --/--");
             lv_label_set_text(digital_date_label_, "Đang đồng bộ giờ...");
             lv_label_set_text(digital_lunar_label_, "ÂL --/--");
             lv_label_set_text(digital_time_label_, "--:--");
@@ -1597,9 +1612,9 @@ private:
             lv_label_set_text(lunar_canchi_label_, "Ngày -- · Năm --");
             lv_label_set_text(lunar_good_hours_label_, "--");
             lv_label_set_text(weather_time_label_, "--:--");
-            lv_label_set_text(weather_date_label_, "--/-- · ÂL --/--");
+            lv_label_set_text(weather_date_label_, "Chờ đồng bộ giờ\nÂL --/--");
             lv_label_set_text(emotion_time_label_, "--:--");
-            lv_label_set_text(emotion_date_label_, "--/-- · ÂL --/--");
+            lv_label_set_text(emotion_date_label_, "Chờ đồng bộ giờ\nÂL --/--");
             UpdateHoangDaoSummaryLabels();
             return;
         }
@@ -1630,14 +1645,19 @@ private:
             lv_bar_set_value(digital_sec_bar_, local.tm_sec, LV_ANIM_OFF);
         }
 
-        std::snprintf(buf, sizeof(buf), "%s %02d/%02d · ÂL %02d/%02d%s",
+        std::snprintf(buf, sizeof(buf), "%s · %02d/%02d/%04d\nÂL %02d/%02d%s",
                       moji_lunar::kWeekdaysShort[lunar.solar_wday],
-                      lunar.solar_day, lunar.solar_month,
+                      lunar.solar_day, lunar.solar_month, lunar.solar_year,
                       lunar.day, lunar.month, lunar.leap ? "+" : "");
         lv_label_set_text(weather_date_label_, buf);
         lv_label_set_text(emotion_date_label_, buf);
         if (is_landscape_) {
             std::snprintf(buf, sizeof(buf), "%s %02d/%02d/%04d\nÂL %02d/%02d%s",
+                          moji_lunar::kWeekdaysShort[lunar.solar_wday],
+                          lunar.solar_day, lunar.solar_month, lunar.solar_year,
+                          lunar.day, lunar.month, lunar.leap ? "+" : "");
+        } else {
+            std::snprintf(buf, sizeof(buf), "%s · %02d/%02d/%04d\nÂL %02d/%02d%s",
                           moji_lunar::kWeekdaysShort[lunar.solar_wday],
                           lunar.solar_day, lunar.solar_month, lunar.solar_year,
                           lunar.day, lunar.month, lunar.leap ? "+" : "");
@@ -1667,9 +1687,10 @@ private:
             pts[1].x = dial_cx + static_cast<int>(std::lround(std::cos(rad) * len));
             pts[1].y = dial_cy + static_cast<int>(std::lround(std::sin(rad) * len));
         };
-        set_hand(hour_points_, hour_angle, is_landscape_ ? 44.0 : 52.0, 9.0);
-        set_hand(minute_points_, minute_angle, is_landscape_ ? 66.0 : 78.0, 11.0);
-        set_hand(second_points_, second_angle, is_landscape_ ? 76.0 : 88.0, 14.0);
+        // Shorter portrait hands leave the lower date complication legible.
+        set_hand(hour_points_, hour_angle, is_landscape_ ? 44.0 : 46.0, 9.0);
+        set_hand(minute_points_, minute_angle, is_landscape_ ? 66.0 : 54.0, 11.0);
+        set_hand(second_points_, second_angle, is_landscape_ ? 76.0 : 60.0, 14.0);
         lv_line_set_points(hour_hand_, hour_points_, 2);
         lv_line_set_points(minute_hand_, minute_points_, 2);
         lv_line_set_points(second_hand_, second_points_, 2);
