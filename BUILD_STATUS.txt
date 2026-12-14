@@ -21,7 +21,7 @@ Overlay features:
 - Alexa AutoStop no-speech timeout: 30 seconds after initial wake; 8 seconds after an AI reply has finished playback. Once speech begins, ASR/LLM/TTS can complete without this timeout. ManualStop/Realtime modes are unchanged.
 - Moji Wellness chimes: seven original reminder/completion chimes generated during Docker build as mono 48 kHz OGG/Opus assets.
 - Wellness audio queue: reminders are deduplicated by reminder kind/source and deferred while XiaoZhi is listening/speaking/upgrading or Moji Media is playing; each queued reminder plays its chime, then its optional voice clip.
-- Vietnamese voice asset path: optional female voice OGG/Opus clips under patch/sounds/vi-VN; exact scripts and an MP3-to-OGG importer are included. These voice clips are not yet generated/bundled; only chimes are active until TTS audio is supplied.
+- Vietnamese voice assets: 3 of 8 female vi-VN clips are now bundled under patch/sounds/vi-VN (break, water, eyes), generated with HeyGen voice Lan - Warm & Friendly and normalized to mono 48 kHz OGG/Opus. Remaining move, breathing, focus, custom and Pomodoro speech clips are not yet generated because the free monthly TTS allowance was exhausted; those alerts retain their chime-only behavior. Exact scripts and the MP3-to-OGG importer remain included.
 - Docker builder installs ffmpeg to generate chimes and normalize voice clips.
 - Preserve upstream status/connectivity/chat overlays above dashboard.
 - Dashboard is shown in Standby and suspended while device is listening/speaking or displaying non-neutral emotion/chat content.
