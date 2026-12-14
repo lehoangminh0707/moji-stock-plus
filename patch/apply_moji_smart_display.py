@@ -462,6 +462,8 @@ private:
                               ContainsCi(weather_condition_, "dem");
         const bool is_overcast = ContainsCi(weather_condition_, "overcast") ||
                                  ContainsCi(weather_condition_, "u ám") ||
+                                 ContainsCi(weather_condition_, "nhiều mây") ||
+                                 ContainsCi(weather_condition_, "mây dày") ||
                                  ContainsCi(weather_condition_, "âm u") ||
                                  ContainsCi(weather_condition_, "sương") ||
                                  ContainsCi(weather_condition_, "fog") ||
@@ -1718,8 +1720,8 @@ private:
         std::snprintf(buf, sizeof(buf), "%d°C", weather_temperature_c_);
         lv_label_set_text(weather_temp_label_, buf);
 
-        std::snprintf(buf, sizeof(buf), "%s · %s · %d%%",
-                      weather_city_.c_str(), weather_condition_.c_str(), weather_humidity_);
+        std::snprintf(buf, sizeof(buf), "%s · %s",
+                      weather_city_.c_str(), weather_condition_.c_str());
         lv_label_set_text(weather_detail_label_, buf);
 
         std::snprintf(buf, sizeof(buf), "%d°C · %s", weather_temperature_c_, weather_city_.c_str());
