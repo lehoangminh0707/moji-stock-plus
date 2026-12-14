@@ -224,8 +224,18 @@ private:
     lv_obj_t* pomodoro_meta_label_ = nullptr;
     lv_obj_t* pomodoro_hint_label_ = nullptr;
     bool chat_has_content_ = false;
-    std::string_view pending_wellness_sound_{};
-    int pending_sound_warmup_ticks_ = 0;
+    struct PendingWellnessAudio {
+        enum class Stage : uint8_t {
+            ChimeReady, ChimeStarting, ChimePlaying,
+            VoiceReady, VoiceStarting, VoicePlaying
+        };
+        std::string_view chime;
+        std::string_view voice;
+        uint32_t dedupe_key = 0;
+        Stage stage = Stage::ChimeReady;
+    };
+    std::deque<PendingWellnessAudio> pending_wellness_audio_;
+    std::mutex pending_wellness_audio_mutex_;
 
     lv_timer_t* clock_timer_ = nullptr;
     std::time_t last_rendered_sec_ = 0;
@@ -1206,37 +1216,135 @@ private:
         lv_obj_clear_flag(wellness_chip_pill_, LV_OBJ_FLAG_HIDDEN);
     }
 
-    static void SchedulePlayWellnessSoundNow(const std::string_view& sound) {
-        if (sound.empty()) return;
-        Application::GetInstance().Schedule([sound]() {
-            auto& app = Application::GetInstance();
-            const auto state = app.GetDeviceState();
-            if (state == kDeviceStateSpeaking ||
-                state == kDeviceStateListening ||
-                state == kDeviceStateUpgrading ||
-                moji_media::MojiMediaPlayer::GetInstance().IsPlaying()) {
-                return;
+    void EnqueueWellnessAudio(std::string_view chime, std::string_view voice,
+                              uint32_t dedupe_key = 0) {
+        if (chime.empty() && voice.empty()) return;
+        std::lock_guard<std::mutex> lock(pending_wellness_audio_mutex_);
+        if (dedupe_key != 0) {
+            for (const auto& item : pending_wellness_audio_) {
+                if (item.dedupe_key == dedupe_key) return;
             }
-            app.PlaySound(sound);
-        });
+        }
+        PendingWellnessAudio item;
+        item.chime = chime;
+        item.voice = voice;
+        item.dedupe_key = dedupe_key;
+        pending_wellness_audio_.push_back(item);
+    }
+
+    static std::string_view WellnessChimeForAlert(moji_wellness::AlertKind kind) {
+        switch (kind) {
+            case moji_wellness::AlertKind::Break:
+                return Lang::Sounds::OGG_MOJI_WELLNESS_BREAK;
+            case moji_wellness::AlertKind::Water:
+                return Lang::Sounds::OGG_MOJI_WELLNESS_WATER;
+            case moji_wellness::AlertKind::Move:
+                return Lang::Sounds::OGG_MOJI_WELLNESS_MOVE;
+            case moji_wellness::AlertKind::Eyes:
+                return Lang::Sounds::OGG_MOJI_WELLNESS_EYES;
+            case moji_wellness::AlertKind::Breathing:
+                return Lang::Sounds::OGG_MOJI_WELLNESS_BREATHING;
+            case moji_wellness::AlertKind::Focus:
+                return Lang::Sounds::OGG_MOJI_WELLNESS_FOCUS;
+            case moji_wellness::AlertKind::Custom:
+                return Lang::Sounds::OGG_MOJI_WELLNESS_FOCUS;
+            default:
+                return {};
+        }
+    }
+
+    void EnqueueWellnessAlertAudio() {
+        const auto alert = moji_wellness::WellnessManager::GetInstance().GetActiveAlert();
+        if (!alert.active) return;
+        const uint32_t kind = static_cast<uint32_t>(alert.kind) + 1u;
+        const uint32_t key = (kind << 24) |
+                             (static_cast<uint32_t>(alert.source_id) & 0x00FFFFFFu);
+        EnqueueWellnessAudio(WellnessChimeForAlert(alert.kind),
+                             moji_voice_assets::ForAlert(alert.kind), key);
+    }
+
+    void EnqueueWellnessPomodoroAudio() {
+        EnqueueWellnessAudio(Lang::Sounds::OGG_MOJI_WELLNESS_POMODORO,
+                             moji_voice_assets::ForPomodoro(), 0xA0000001u);
     }
 
     void TriggerWellnessSound(const std::string_view& sound) {
-        if (sound.empty()) return;
-        auto* codec = Board::GetInstance().GetAudioCodec();
-        if (codec != nullptr && !codec->output_enabled()) {
-            // Wake the ES8311 DAC/PA amp first, then play on the next 200ms tick so the chime is not clipped.
-            Application::GetInstance().Schedule([]() {
-                auto* ac = Board::GetInstance().GetAudioCodec();
-                if (ac != nullptr && !ac->output_enabled()) {
-                    ac->EnableOutput(true);
-                }
-            });
-            pending_wellness_sound_ = sound;
-            pending_sound_warmup_ticks_ = 1;
+        // Non-reminder cues use the same serialized audio path. Reminder alerts
+        // are queued separately with a dedupe key and are never discarded when busy.
+        EnqueueWellnessAudio(sound, {});
+    }
+
+    void ProcessWellnessAudioQueue() {
+        auto& app = Application::GetInstance();
+        const auto state = app.GetDeviceState();
+        if (state == kDeviceStateSpeaking || state == kDeviceStateListening ||
+            state == kDeviceStateUpgrading ||
+            moji_media::MojiMediaPlayer::GetInstance().IsPlaying()) {
             return;
         }
-        SchedulePlayWellnessSoundNow(sound);
+        if (!app.GetAudioService().IsPlaybackIdle()) return;
+
+        using Stage = PendingWellnessAudio::Stage;
+        std::string_view sound;
+        Stage starting_stage = Stage::ChimeStarting;
+        {
+            std::lock_guard<std::mutex> lock(pending_wellness_audio_mutex_);
+            if (pending_wellness_audio_.empty()) return;
+            auto& item = pending_wellness_audio_.front();
+
+            if (item.stage == Stage::ChimePlaying) {
+                if (item.voice.empty()) {
+                    pending_wellness_audio_.pop_front();
+                    return;
+                }
+                item.stage = Stage::VoiceReady;
+            } else if (item.stage == Stage::VoicePlaying) {
+                pending_wellness_audio_.pop_front();
+                return;
+            }
+
+            if (item.stage == Stage::ChimeReady) {
+                sound = item.chime;
+                item.stage = Stage::ChimeStarting;
+                starting_stage = Stage::ChimeStarting;
+            } else if (item.stage == Stage::VoiceReady) {
+                sound = item.voice;
+                item.stage = Stage::VoiceStarting;
+                starting_stage = Stage::VoiceStarting;
+            } else {
+                return;
+            }
+        }
+        if (sound.empty()) return;
+
+        app.Schedule([this, sound, starting_stage]() {
+            auto& scheduled_app = Application::GetInstance();
+            const auto scheduled_state = scheduled_app.GetDeviceState();
+            if (scheduled_state == kDeviceStateSpeaking ||
+                scheduled_state == kDeviceStateListening ||
+                scheduled_state == kDeviceStateUpgrading ||
+                moji_media::MojiMediaPlayer::GetInstance().IsPlaying() ||
+                !scheduled_app.GetAudioService().IsPlaybackIdle()) {
+                std::lock_guard<std::mutex> lock(pending_wellness_audio_mutex_);
+                if (!pending_wellness_audio_.empty() &&
+                    pending_wellness_audio_.front().stage == starting_stage) {
+                    pending_wellness_audio_.front().stage =
+                        (starting_stage == Stage::ChimeStarting)
+                            ? Stage::ChimeReady : Stage::VoiceReady;
+                }
+                return;
+            }
+
+            // AudioService::PlaySound enables the codec output itself when needed.
+            scheduled_app.PlaySound(sound);
+            std::lock_guard<std::mutex> lock(pending_wellness_audio_mutex_);
+            if (!pending_wellness_audio_.empty() &&
+                pending_wellness_audio_.front().stage == starting_stage) {
+                pending_wellness_audio_.front().stage =
+                    (starting_stage == Stage::ChimeStarting)
+                        ? Stage::ChimePlaying : Stage::VoicePlaying;
+            }
+        });
     }
 
     void CreateDashboard() {
@@ -1285,15 +1393,8 @@ private:
                     moji_weather::WeatherService::GetInstance().NeedsUpdate()) {
                     self->StartWeatherFetchTask();
                 }
-                if (self->pending_sound_warmup_ticks_ > 0) {
-                    --self->pending_sound_warmup_ticks_;
-                    if (self->pending_sound_warmup_ticks_ == 0 &&
-                        !self->pending_wellness_sound_.empty()) {
-                        const auto sound = self->pending_wellness_sound_;
-                        self->pending_wellness_sound_ = std::string_view{};
-                        SchedulePlayWellnessSoundNow(sound);
-                    }
-                }
+                // The queue is pumped again after this tick's reminder events are added.
+                // No request is dropped just because a conversation/media session is active.
                 // Keep deadline detection responsive, but avoid redrawing the full-screen
                 // Pomodoro overlay five times per second. The visible timer has 1s precision.
                 const auto ptick = moji_pomodoro::PomodoroManager::GetInstance().Tick();
@@ -1307,7 +1408,7 @@ private:
                         moji_wellness::WellnessManager::GetInstance()
                             .GetBreathingSnapshot().active;
                     if (!breathing_active) {
-                        self->TriggerWellnessSound(Lang::Sounds::OGG_EXCLAMATION);
+                        self->EnqueueWellnessPomodoroAudio();
                         const std::string toast = ptick.message;
                         Application::GetInstance().Schedule([self, toast]() {
                             if (self != nullptr) {
@@ -1329,7 +1430,7 @@ private:
                 if (wtick.play_complete_sound) {
                     self->TriggerWellnessSound(Lang::Sounds::OGG_SUCCESS);
                 } else if (wtick.play_alert_sound) {
-                    self->TriggerWellnessSound(Lang::Sounds::OGG_EXCLAMATION);
+                    self->EnqueueWellnessAlertAudio();
                 } else if (wtick.play_phase_sound) {
                     self->TriggerWellnessSound(Lang::Sounds::OGG_POPUP);
                 }
@@ -1349,6 +1450,8 @@ private:
                         }
                     });
                 }
+                self->ProcessWellnessAudioQueue();
+
                 if (self->auto_rotate_enabled_ && self->idle_status_ &&
                     self->dashboard_enabled_ && !self->emotion_override_active_ &&
                     self->dashboard_page_ != DashboardPage::Assistant) {
@@ -2661,8 +2764,12 @@ def add_includes(text: str) -> str:
         "#include <cstdlib>",
         "#include <cstring>",
         "#include <ctime>",
+        "#include <cstdint>",
+        "#include <deque>",
+        "#include <mutex>",
         "#include <string>",
         "#include <string_view>",
+        '#include "moji_voice_assets.h"',
     ]
     missing = [line for line in required if not re.search(r"^\s*" + re.escape(line) + r"\s*$", text, re.M)]
     if not missing:
@@ -2808,6 +2915,61 @@ def copy_support_files(board_dir: Path) -> None:
         if not hdr_path.is_file():
             raise RuntimeError(f"Required Moji header not found: {hdr_path}")
         shutil.copy2(hdr_path, board_dir / hdr_name)
+
+    # Copy embedded Opus reminder assets before CMake collects EMBED_FILES.
+    main_dir = board_dir.parents[2]
+    common_source = patch_dir / "sounds" / "common"
+    common_target = main_dir / "assets" / "common"
+    common_target.mkdir(parents=True, exist_ok=True)
+    if common_source.is_dir():
+        for asset in sorted(common_source.glob("*.ogg")):
+            shutil.copy2(asset, common_target / asset.name)
+
+    voice_source = patch_dir / "sounds" / "vi-VN"
+    voice_target = main_dir / "assets" / "locales" / "vi-VN"
+    voice_target.mkdir(parents=True, exist_ok=True)
+    if voice_source.is_dir():
+        for asset in sorted(voice_source.glob("*.ogg")):
+            shutil.copy2(asset, voice_target / asset.name)
+
+    # Generate a safe adapter: voice constants exist only when the matching
+    # Vietnamese OGG files were actually supplied by the TTS asset pipeline.
+    voice_map = {
+        "Break": "moji_voice_break.ogg",
+        "Water": "moji_voice_water.ogg",
+        "Move": "moji_voice_move.ogg",
+        "Eyes": "moji_voice_eyes.ogg",
+        "Breathing": "moji_voice_breathing.ogg",
+        "Focus": "moji_voice_focus.ogg",
+        "Custom": "moji_voice_custom.ogg",
+    }
+    voice_lines = [
+        "#pragma once",
+        "#include <string_view>",
+        '#include "assets/lang_config.h"',
+        '#include "moji_wellness.h"',
+        "namespace moji_voice_assets {",
+        "inline std::string_view ForAlert(moji_wellness::AlertKind kind) {",
+        "    switch (kind) {",
+    ]
+    for kind, filename in voice_map.items():
+        if (voice_source / filename).is_file():
+            constant = "OGG_" + Path(filename).stem.upper()
+            voice_lines.append(
+                f"        case moji_wellness::AlertKind::{kind}: return Lang::Sounds::{constant};"
+            )
+    voice_lines += [
+        "        default: return {};",
+        "    }",
+        "}",
+        "inline std::string_view ForPomodoro() {",
+    ]
+    if (voice_source / "moji_voice_pomodoro.ogg").is_file():
+        voice_lines.append("    return Lang::Sounds::OGG_MOJI_VOICE_POMODORO;")
+    else:
+        voice_lines.append("    return {};")
+    voice_lines += ["}", "}  // namespace moji_voice_assets", ""]
+    (board_dir / "moji_voice_assets.h").write_text("\n".join(voice_lines), encoding="utf-8")
 
 
 def patch_ota_utc(repo: Path) -> None:
