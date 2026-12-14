@@ -172,6 +172,8 @@ private:
     lv_obj_t* digital_hour_badge_ = nullptr;
     lv_obj_t* digital_hour_label_ = nullptr;
     lv_obj_t* digital_weather_label_ = nullptr;
+    lv_obj_t* digital_weather_stats_label_ = nullptr;
+    WeatherIconWidgets digital_weather_icon_{};
 
     // Lunar + Hoang Dao widgets
     lv_obj_t* lunar_ring_ = nullptr;
@@ -191,6 +193,10 @@ private:
     lv_obj_t* weather_divider_ = nullptr;
     lv_obj_t* weather_temp_label_ = nullptr;
     lv_obj_t* weather_detail_label_ = nullptr;
+    lv_obj_t* weather_humidity_pill_ = nullptr;
+    lv_obj_t* weather_humidity_label_ = nullptr;
+    lv_obj_t* weather_wind_pill_ = nullptr;
+    lv_obj_t* weather_wind_label_ = nullptr;
     lv_obj_t* weather_hd_pill_ = nullptr;
     lv_obj_t* weather_hd_label_ = nullptr;
     WeatherIconWidgets weather_hero_icon_{};
@@ -444,14 +450,23 @@ private:
                              ContainsCi(weather_condition_, "mưa") ||
                              ContainsCi(weather_condition_, "mua") ||
                              ContainsCi(weather_condition_, "storm") ||
-                             ContainsCi(weather_condition_, "dông");
+                             ContainsCi(weather_condition_, "dông") ||
+                             ContainsCi(weather_condition_, "drizzle");
         const bool is_clear = ContainsCi(weather_condition_, "sun") ||
                               ContainsCi(weather_condition_, "clear") ||
+                              ContainsCi(weather_condition_, "quang") ||
                               ContainsCi(weather_condition_, "nắng") ||
                               ContainsCi(weather_condition_, "nang");
         const bool is_night = ContainsCi(weather_condition_, "night") ||
                               ContainsCi(weather_condition_, "đêm") ||
                               ContainsCi(weather_condition_, "dem");
+        const bool is_overcast = ContainsCi(weather_condition_, "overcast") ||
+                                 ContainsCi(weather_condition_, "u ám") ||
+                                 ContainsCi(weather_condition_, "âm u") ||
+                                 ContainsCi(weather_condition_, "sương") ||
+                                 ContainsCi(weather_condition_, "fog") ||
+                                 ContainsCi(weather_condition_, "mist") ||
+                                 ContainsCi(weather_condition_, "chưa có dữ liệu");
 
         lv_obj_set_style_bg_color(w.sun, lv_color_hex(is_night ? 0xE2E8F0 : 0xFBBF24), 0);
         if (is_clear && !is_rain) {
@@ -462,7 +477,7 @@ private:
             lv_obj_add_flag(w.drop1, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(w.drop2, LV_OBJ_FLAG_HIDDEN);
         } else {
-            if (ContainsCi(weather_condition_, "overcast") || is_rain) {
+            if (is_overcast || is_rain) {
                 lv_obj_add_flag(w.sun, LV_OBJ_FLAG_HIDDEN);
             } else {
                 lv_obj_clear_flag(w.sun, LV_OBJ_FLAG_HIDDEN);
@@ -631,8 +646,12 @@ private:
                                             &moji_font_vi_14, lv_color_hex(0xFDE68A));
             lv_obj_add_flag(digital_hour_badge_, LV_OBJ_FLAG_HIDDEN);
 
-            digital_weather_label_ = MakeLabel(digital_page_, "--°C · Hồ Chí Minh", 0, 54, 286,
+            digital_weather_label_ = MakeLabel(digital_page_, "--°C · Hồ Chí Minh", 28, 58, 210,
                                                &moji_font_vi_14, lv_color_hex(0xE0F2FE));
+            digital_weather_icon_ = CreateWeatherIcon(digital_page_, -116, 58, 112);
+            digital_weather_stats_label_ = MakeLabel(
+                digital_page_, "Ẩm --% · Gió -- km/h", 0, 86, 278,
+                &moji_font_vi_14, lv_color_hex(0xCBD5E1));
             return;
         }
 
@@ -672,8 +691,12 @@ private:
                                         &moji_font_vi_14, lv_color_hex(0xFDE68A));
         lv_obj_add_flag(digital_hour_badge_, LV_OBJ_FLAG_HIDDEN);
 
-        digital_weather_label_ = MakeLabel(digital_page_, "--°C · Hồ Chí Minh", 0, 48, 168,
+        digital_weather_label_ = MakeLabel(digital_page_, "--°C · Hồ Chí Minh", 30, 58, 126,
                                            &moji_font_vi_14, lv_color_hex(0xE0F2FE));
+        digital_weather_icon_ = CreateWeatherIcon(digital_page_, -58, 58, 112);
+        digital_weather_stats_label_ = MakeLabel(
+            digital_page_, "Ẩm --% · Gió -- km/h", 0, 83, 180,
+            &moji_font_vi_14, lv_color_hex(0xCBD5E1));
     }
 
     void BuildLunarPage() {
@@ -760,6 +783,20 @@ private:
             weather_page_, "Hồ Chí Minh · Chưa có dữ liệu",
             0, is_landscape_ ? 48 : 42, is_landscape_ ? 288 : 198,
             &moji_font_vi_14, lv_color_hex(0xE0F2FE));
+
+        weather_humidity_pill_ = MakePill(
+            weather_page_, is_landscape_ ? -66 : -47, is_landscape_ ? 82 : 78,
+            is_landscape_ ? 116 : 88, 25, 12, lv_color_hex(0x0E3A47));
+        weather_humidity_label_ = MakeLabel(
+            weather_humidity_pill_, "Ẩm --%", 0, 0, is_landscape_ ? 108 : 80,
+            &moji_font_vi_14, lv_color_hex(0xA7F3D0));
+
+        weather_wind_pill_ = MakePill(
+            weather_page_, is_landscape_ ? 66 : 47, is_landscape_ ? 82 : 78,
+            is_landscape_ ? 116 : 88, 25, 12, lv_color_hex(0x0E3A47));
+        weather_wind_label_ = MakeLabel(
+            weather_wind_pill_, "Gió --", 0, 0, is_landscape_ ? 108 : 80,
+            &moji_font_vi_14, lv_color_hex(0xA7F3D0));
 
         weather_hd_pill_ = MakePill(
             weather_page_, 0, is_landscape_ ? 82 : 74, is_landscape_ ? 250 : 174, 26, 13,
@@ -880,6 +917,9 @@ private:
         lv_obj_set_style_border_color(digital_hour_badge_, lv_color_hex(pal.hour_hand), 0);
         lv_obj_set_style_text_color(digital_hour_label_, lv_color_hex(pal.hour_badge_text), 0);
         lv_obj_set_style_text_color(digital_weather_label_, lv_color_hex(pal.date_text), 0);
+        if (digital_weather_stats_label_ != nullptr) {
+            lv_obj_set_style_text_color(digital_weather_stats_label_, lv_color_hex(pal.lunar_text), 0);
+        }
 
         // Lunar page
         lv_obj_set_style_border_color(lunar_ring_, lv_color_hex(pal.ring), 0);
@@ -900,6 +940,12 @@ private:
         lv_obj_set_style_text_color(weather_date_label_, lv_color_hex(pal.date_text), 0);
         lv_obj_set_style_bg_color(weather_divider_, lv_color_hex(pal.tick_minor), 0);
         lv_obj_set_style_text_color(weather_detail_label_, lv_color_hex(pal.date_text), 0);
+        lv_obj_set_style_bg_color(weather_humidity_pill_, lv_color_hex(pal.pill_bg), 0);
+        lv_obj_set_style_bg_color(weather_wind_pill_, lv_color_hex(pal.pill_bg), 0);
+        lv_obj_set_style_border_color(weather_humidity_pill_, lv_color_hex(pal.ring), 0);
+        lv_obj_set_style_border_color(weather_wind_pill_, lv_color_hex(pal.ring), 0);
+        lv_obj_set_style_text_color(weather_humidity_label_, lv_color_hex(pal.date_text), 0);
+        lv_obj_set_style_text_color(weather_wind_label_, lv_color_hex(pal.date_text), 0);
         lv_obj_set_style_bg_color(weather_hd_pill_, badge_bg, 0);
         lv_obj_set_style_border_color(weather_hd_pill_, badge_border, 0);
         lv_obj_set_style_text_color(weather_hd_label_, badge_text, 0);
@@ -1653,6 +1699,7 @@ private:
     void UpdateWeatherLabels() {
         if (weather_temp_label_ == nullptr) return;
         UpdateWeatherIconStyle(weather_hero_icon_);
+        UpdateWeatherIconStyle(digital_weather_icon_);
 
         if (!weather_available_) {
             lv_label_set_text(weather_temp_label_, "--°C");
@@ -1660,6 +1707,9 @@ private:
             lv_label_set_text(weather_detail_label_, fallback.c_str());
             std::string dig_fallback = "--°C · " + weather_city_;
             lv_label_set_text(digital_weather_label_, dig_fallback.c_str());
+            lv_label_set_text(digital_weather_stats_label_, "Ẩm --% · Gió -- km/h");
+            lv_label_set_text(weather_humidity_label_, "Ẩm --%");
+            lv_label_set_text(weather_wind_label_, "Gió --");
             UpdateHoangDaoSummaryLabels();
             return;
         }
@@ -1674,6 +1724,15 @@ private:
 
         std::snprintf(buf, sizeof(buf), "%d°C · %s", weather_temperature_c_, weather_city_.c_str());
         lv_label_set_text(digital_weather_label_, buf);
+
+        std::snprintf(buf, sizeof(buf), "Ẩm %d%% · Gió %d km/h",
+                      weather_humidity_, weather_wind_kmh_);
+        lv_label_set_text(digital_weather_stats_label_, buf);
+
+        std::snprintf(buf, sizeof(buf), "Ẩm %d%%", weather_humidity_);
+        lv_label_set_text(weather_humidity_label_, buf);
+        std::snprintf(buf, sizeof(buf), "Gió %d km/h", weather_wind_kmh_);
+        lv_label_set_text(weather_wind_label_, buf);
         UpdateHoangDaoSummaryLabels();
     }
 
@@ -2025,8 +2084,8 @@ public:
         tzset();
         moji_wellness::WellnessManager::GetInstance().Initialize();
         bool ok = false;
-        const auto saved = ParsePage(settings.GetString("page", "analog"), &ok);
-        dashboard_page_ = (ok && saved != DashboardPage::Assistant) ? saved : DashboardPage::Analog;
+        const auto saved = ParsePage(settings.GetString("page", "digital"), &ok);
+        dashboard_page_ = (ok && saved != DashboardPage::Assistant) ? saved : DashboardPage::Digital;
         CreateDashboard();
     }
 
