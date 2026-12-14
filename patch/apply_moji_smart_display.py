@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Apply Movecall Moji Smart Display + Lunar + Vietnamese + Alexa overlay to XiaoZhi v2.6.0.
 
-Narrow board-local patch: retains upstream audio/network/OTA/GPIO drivers and
-adds 5 LVGL circular standby faces (Analog, Digital, Lunar, Weather, Emotion) plus
-native XiaoZhi Assistant/chat UI, Vietnamese fonts and BOOT double-click page switch,
-and MCP controls. Safe to rerun on the same source.
+Narrow board-local patch: retains each board's upstream audio/network/OTA/GPIO drivers
+and adds 5 responsive LVGL standby pages (Analog, Digital, Lunar, Weather, Emotion)
+for circular Moji and landscape 320x240 Quandong displays, plus native XiaoZhi
+Assistant/chat UI, Vietnamese fonts, BOOT double-click page switching and MCP controls.
+Safe to rerun on the same source.
 """
 from __future__ import annotations
 
