@@ -111,15 +111,26 @@ private:
             p.arc = 0xFBBF24;
             p.hour_badge_bg = 0x78350F;
             p.hour_badge_text = 0xFDE68A;
-        } else {
-            p.hour_hand = 0x94A3B8;
-            p.min_hand = 0xCBD5E1;
+        } else if (good_day) {
+            // Hac-hour hands stay neutral and softly desaturated on the Hoang Dao teal.
+            p.hour_hand = 0xCBD5E1;
+            p.min_hand = 0x94A3B8;
             p.sec_hand = 0x64748B;
-            p.time_text = 0xCBD5E1;
-            p.sec_text = 0x94A3B8;
+            p.time_text = 0xF1F5F9;
+            p.sec_text = 0xCBD5E1;
             p.arc = 0x64748B;
-            p.hour_badge_bg = 0x2B313C;
-            p.hour_badge_text = 0x94A3B8;
+            p.hour_badge_bg = 0x173B45;
+            p.hour_badge_text = 0xCBD5E1;
+        } else {
+            // On the Hac Dao gray background, use clear silver/slate hands, not bright accents.
+            p.hour_hand = 0xE2E8F0;
+            p.min_hand = 0xA8B2C2;
+            p.sec_hand = 0x718096;
+            p.time_text = 0xE2E8F0;
+            p.sec_text = 0xA8B2C2;
+            p.arc = 0x718096;
+            p.hour_badge_bg = 0x333B48;
+            p.hour_badge_text = 0xCBD5E1;
         }
         return p;
     }
@@ -553,6 +564,7 @@ private:
             is_landscape_ ? 120 : 148,
             &moji_font_vi_14,
             lv_color_hex(0xFDE68A));
+        lv_obj_add_flag(analog_hd_pill_, LV_OBJ_FLAG_HIDDEN);
 
         hour_hand_ = lv_line_create(analog_page_);
         minute_hand_ = lv_line_create(analog_page_);
@@ -611,13 +623,15 @@ private:
             lv_obj_set_style_border_width(digital_day_badge_, 1, 0);
             digital_day_label_ = MakeLabel(digital_day_badge_, "NGÀY --", 0, 0, 132,
                                            &moji_font_vi_14, lv_color_hex(0x6EE7B7));
+            lv_obj_add_flag(digital_day_badge_, LV_OBJ_FLAG_HIDDEN);
 
             digital_hour_badge_ = MakePill(digital_page_, 74, 42, 148, 28, 14, lv_color_hex(0x78350F));
             lv_obj_set_style_border_width(digital_hour_badge_, 1, 0);
             digital_hour_label_ = MakeLabel(digital_hour_badge_, "Giờ --", 0, 0, 140,
                                             &moji_font_vi_14, lv_color_hex(0xFDE68A));
+            lv_obj_add_flag(digital_hour_badge_, LV_OBJ_FLAG_HIDDEN);
 
-            digital_weather_label_ = MakeLabel(digital_page_, "--°C · Hồ Chí Minh", 0, 76, 286,
+            digital_weather_label_ = MakeLabel(digital_page_, "--°C · Hồ Chí Minh", 0, 54, 286,
                                                &moji_font_vi_14, lv_color_hex(0xE0F2FE));
             return;
         }
@@ -650,13 +664,15 @@ private:
         lv_obj_set_style_border_width(digital_day_badge_, 1, 0);
         digital_day_label_ = MakeLabel(digital_day_badge_, "NGÀY --", 0, 0, 176,
                                        &moji_font_vi_14, lv_color_hex(0x6EE7B7));
+        lv_obj_add_flag(digital_day_badge_, LV_OBJ_FLAG_HIDDEN);
 
         digital_hour_badge_ = MakePill(digital_page_, 0, 60, 174, 24, 12, lv_color_hex(0x78350F));
         lv_obj_set_style_border_width(digital_hour_badge_, 1, 0);
         digital_hour_label_ = MakeLabel(digital_hour_badge_, "Giờ --", 0, 0, 166,
                                         &moji_font_vi_14, lv_color_hex(0xFDE68A));
+        lv_obj_add_flag(digital_hour_badge_, LV_OBJ_FLAG_HIDDEN);
 
-        digital_weather_label_ = MakeLabel(digital_page_, "--°C · Hồ Chí Minh", 0, 88, 168,
+        digital_weather_label_ = MakeLabel(digital_page_, "--°C · Hồ Chí Minh", 0, 48, 168,
                                            &moji_font_vi_14, lv_color_hex(0xE0F2FE));
     }
 
@@ -693,6 +709,7 @@ private:
         lunar_day_label_ = MakeLabel(
             lunar_day_badge_, "NGÀY --", 0, 0, is_landscape_ ? 244 : 174,
             &moji_font_vi_14, lv_color_hex(0x6EE7B7));
+        lv_obj_add_flag(lunar_day_badge_, LV_OBJ_FLAG_HIDDEN);
 
         lunar_hour_badge_ = MakePill(
             lunar_page_, 0, is_landscape_ ? 38 : 34, is_landscape_ ? 256 : 196, 25, 12,
@@ -701,9 +718,11 @@ private:
         lunar_hour_label_ = MakeLabel(
             lunar_hour_badge_, "Giờ --", 0, 0, is_landscape_ ? 244 : 188,
             &moji_font_vi_14, lv_color_hex(0xFDE68A));
+        lv_obj_add_flag(lunar_hour_badge_, LV_OBJ_FLAG_HIDDEN);
 
+        // Keep the full daily good-hour schedule; only the current-hour verdict is implicit.
         lunar_good_hours_label_ = MakeLabel(
-            lunar_page_, "--", 0, is_landscape_ ? 76 : 68, is_landscape_ ? 290 : 202,
+            lunar_page_, "--", 0, is_landscape_ ? 44 : 42, is_landscape_ ? 290 : 202,
             &moji_font_vi_14, lv_color_hex(0xE2E8F0));
     }
 
@@ -749,6 +768,7 @@ private:
         weather_hd_label_ = MakeLabel(
             weather_hd_pill_, "Ngày -- · Giờ --", 0, 0, is_landscape_ ? 240 : 166,
             &moji_font_vi_14, lv_color_hex(0xFDE68A));
+        lv_obj_add_flag(weather_hd_pill_, LV_OBJ_FLAG_HIDDEN);
     }
 
     void BuildEmotionPage() {
@@ -796,6 +816,7 @@ private:
         emotion_hd_label_ = MakeLabel(
             emotion_hd_pill_, "Ngày -- · Giờ --", 0, 0, is_landscape_ ? 244 : 170,
             &moji_font_vi_14, lv_color_hex(0xFDE68A));
+        lv_obj_add_flag(emotion_hd_pill_, LV_OBJ_FLAG_HIDDEN);
     }
 
     void ApplyHoangDaoTheme(bool good_day, bool good_hour, bool synced) {
@@ -1503,50 +1524,8 @@ private:
     }
 
     void UpdateHoangDaoSummaryLabels() {
-        if (analog_hd_label_ == nullptr || weather_hd_label_ == nullptr || emotion_hd_label_ == nullptr) {
-            return;
-        }
-        if (!time_synced_) {
-            lv_label_set_text(analog_hd_label_, is_landscape_ ? "Chờ đồng bộ\ngiờ NTP" : "Chờ đồng bộ giờ");
-            lv_label_set_text(weather_hd_label_, "Chờ đồng bộ giờ");
-            lv_label_set_text(emotion_hd_label_, "Chờ đồng bộ giờ");
-            return;
-        }
-        char buf[128];
-        if (is_landscape_) {
-            std::snprintf(buf, sizeof(buf), "%s\n%s",
-                          current_good_day_ ? "Ngày Hoàng Đạo" : "Ngày Hắc Đạo",
-                          current_good_hour_ ? "Giờ Hoàng Đạo" : "Giờ Hắc Đạo");
-            lv_label_set_text(analog_hd_label_, buf);
-
-            std::snprintf(buf, sizeof(buf), "%s · %s",
-                          current_good_day_ ? "Ngày Hoàng Đạo" : "Ngày Hắc Đạo",
-                          current_good_hour_ ? "Giờ Hoàng Đạo" : "Giờ Hắc Đạo");
-            lv_label_set_text(weather_hd_label_, buf);
-
-            if (weather_available_) {
-                std::snprintf(buf, sizeof(buf), "%s · %s · %d°C",
-                              current_good_day_ ? "Ngày Hoàng Đạo" : "Ngày Hắc Đạo",
-                              current_good_hour_ ? "Giờ Hoàng Đạo" : "Giờ Hắc Đạo",
-                              weather_temperature_c_);
-            }
-            lv_label_set_text(emotion_hd_label_, buf);
-            return;
-        }
-
-        std::snprintf(buf, sizeof(buf), "%s · %s",
-                      current_good_day_ ? "Ngày HĐ" : "Ngày Hắc",
-                      current_good_hour_ ? "Giờ HĐ" : "Giờ Hắc");
-        lv_label_set_text(analog_hd_label_, buf);
-        lv_label_set_text(weather_hd_label_, buf);
-
-        if (weather_available_) {
-            std::snprintf(buf, sizeof(buf), "%s · %s · %d°C",
-                          current_good_day_ ? "Ngày HĐ" : "Ngày Hắc",
-                          current_good_hour_ ? "Giờ HĐ" : "Giờ Hắc",
-                          weather_temperature_c_);
-        }
-        lv_label_set_text(emotion_hd_label_, buf);
+        // Deliberately no text verdicts: day type is shown by the background,
+        // and current-hour quality is shown by the analog hand colors.
     }
 
     void UpdateClockAndLunar(bool force) {
@@ -1563,13 +1542,9 @@ private:
             lv_label_set_text(digital_lunar_label_, "ÂL --/--");
             lv_label_set_text(digital_time_label_, "--:--");
             lv_label_set_text(digital_sec_label_, "--");
-            lv_label_set_text(digital_day_label_, "CHỜ ĐỒNG BỘ NTP");
-            lv_label_set_text(digital_hour_label_, "Giờ --");
             lv_label_set_text(lunar_solar_label_, "--:-- · Chờ NTP");
             lv_label_set_text(lunar_date_label_, "ÂL --/--");
             lv_label_set_text(lunar_canchi_label_, "Ngày -- · Năm --");
-            lv_label_set_text(lunar_day_label_, "CHỜ ĐỒNG BỘ NTP");
-            lv_label_set_text(lunar_hour_label_, "Giờ --");
             lv_label_set_text(lunar_good_hours_label_, "--");
             lv_label_set_text(weather_time_label_, "--:--");
             lv_label_set_text(weather_date_label_, "--/-- · ÂL --/--");
@@ -1629,22 +1604,6 @@ private:
                       moji_lunar::kCanNames[lunar.day_can], moji_lunar::kChiNames[lunar.day_chi]);
         lv_label_set_text(digital_lunar_label_, buf);
 
-        lv_label_set_text(digital_day_label_,
-                          lunar.is_good_day ? "NGÀY HOÀNG ĐẠO" : "NGÀY HẮC ĐẠO");
-        lv_label_set_text(lunar_day_label_,
-                          lunar.is_good_day ? "NGÀY HOÀNG ĐẠO" : "NGÀY HẮC ĐẠO");
-
-        if (is_landscape_) {
-            std::snprintf(buf, sizeof(buf), "Giờ %s · %s",
-                          moji_lunar::kChiNames[lunar.hour_chi],
-                          lunar.is_good_hour ? "Hoàng Đạo" : "Hắc Đạo");
-        } else {
-            std::snprintf(buf, sizeof(buf), "Giờ %s · %s",
-                          moji_lunar::kChiNames[lunar.hour_chi],
-                          lunar.is_good_hour ? "HOÀNG ĐẠO" : "HẮC ĐẠO");
-        }
-        lv_label_set_text(digital_hour_label_, buf);
-
         // Analog clock hands with balanced tail
         const double hour_angle = ((local.tm_hour % 12) + local.tm_min / 60.0) * 30.0 - 90.0;
         const double minute_angle = (local.tm_min + local.tm_sec / 60.0) * 6.0 - 90.0;
@@ -1681,12 +1640,6 @@ private:
                       moji_lunar::kCanNames[lunar.year_can], moji_lunar::kChiNames[lunar.year_chi],
                       lunar.leap ? " (Nhuận)" : "");
         lv_label_set_text(lunar_canchi_label_, buf);
-
-        std::snprintf(buf, sizeof(buf), "Giờ %s (%s) · %s",
-                      moji_lunar::kChiNames[lunar.hour_chi],
-                      moji_lunar::kHourRanges[lunar.hour_chi],
-                      lunar.is_good_hour ? "HOÀNG ĐẠO" : "HẮC ĐẠO");
-        lv_label_set_text(lunar_hour_label_, buf);
 
         moji_lunar::FormatGoodHoursTwoLines(lunar.auspicious_hours_mask, buf, sizeof(buf));
         lv_label_set_text(lunar_good_hours_label_, buf);
