@@ -13,7 +13,7 @@ Overlay features:
 - New installations default to the Digital dashboard; an existing saved page preference is preserved.
 - WeatherService fetches current conditions from OpenWeatherMap over Wi-Fi (30-minute refresh); backend can also push data through the display MCP tool. No multi-day forecast is implemented.
 - Analog clock page with LVGL line hands.
-- Weather page populated by MCP input (no direct weather HTTP client).
+- WeatherService retrieves current conditions from OpenWeatherMap over Wi-Fi every 30 minutes; MCP input can also push/override displayed weather data.
 - Assistant page and page manager.
 - MCP set_page, next_page, set_auto_rotate, set_weather, set_emotion.
 - Pomodoro engine: 25-minute Focus, 5-minute short break, 15-minute long break after 4 completed Focus sessions; manual phase confirmation; pause/resume/status; optional task label.
@@ -40,6 +40,7 @@ Validation:
 - Synthetic C++ syntax check against mocked LVGL/MCP interfaces: PASS for the existing overlay baseline (not an ESP-IDF compile).
 - New Pomodoro header and Wellness C++ headers: lexical delimiter scan PASS; this does not prove compiler/API compatibility.
 - Python patcher: lexical delimiter scan PASS; Python py_compile and fixture execution are still required in the Docker environment.
+- Generated CustomLcdDisplay C++ lexical delimiter scan: PASS for the current dashboard edits (not an ESP-IDF compile).
 - Earlier ESP-IDF/Docker build output was reported successful for commit 36d61db; the latest UI and 30-second listening-timeout changes have not yet been rebuilt.
 - Latest ESP-IDF C++ firmware compile: PENDING (includes new Wellness audio queue and generated audio asset embedding).
 - Latest Docker image/build: PENDING.
