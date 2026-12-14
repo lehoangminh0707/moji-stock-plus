@@ -36,7 +36,7 @@ Mặc định chọn model **`wn9_alexa`** – câu đánh thức **“Alexa”*
 
 | Tool | Tham số | Chức năng |
 |---|---|---|
-| `self.display.set_page` | `page`: `digital`, `analog`, `weather`, `assistant` | Chọn trang |
+| `self.display.set_page` | `page`: `digital`, `analog`, `lunar`, `weather`, `emotion`, `assistant` | Chọn trang |
 | `self.display.next_page` | Không có | Chuyển trang kế tiếp |
 | `self.display.set_auto_rotate` | `enabled`, `interval_seconds` (10–120, mặc định 20) | Tự chuyển trang |
 | `self.display.set_weather` | `city`, `temperature_c`, `humidity`, `wind_kmh`, `condition` | Cập nhật dữ liệu thời tiết |
