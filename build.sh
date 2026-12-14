@@ -13,14 +13,20 @@ case "$BOARD" in
   "movecall/moji-esp32s3")
     OVERLAY_PROFILE="moji"
     DEFAULT_BUILD_NAME="movecall-moji-esp32s3"
+    FIRMWARE_PREFIX="moji-smart-display"
+    DISPLAY_PROFILE="Movecall Moji circular LCD"
     ;;
   "quandong/esp32-s3-spi-2.8")
     OVERLAY_PROFILE="quandong-28"
     DEFAULT_BUILD_NAME="quandong-s3-dev"
+    FIRMWARE_PREFIX="quandong-s3-smart-display"
+    DISPLAY_PROFILE="Quandong / LCDWiki 2.8-inch ILI9341 SPI, landscape 320x240"
     ;;
   "nologo/xingzhi-cube-0.96oled-wifi")
     OVERLAY_PROFILE="xingzhi-096"
     DEFAULT_BUILD_NAME="nologo-xingzhi-cube-0.96oled-wifi"
+    FIRMWARE_PREFIX="xingzhi-cube-smart-display"
+    DISPLAY_PROFILE="Xingzhi Cube 0.96-inch OLED"
     ;;
   *)
     printf 'ERROR: Unsupported board profile: %s\n' "$BOARD" >&2
@@ -35,9 +41,10 @@ exec > >(tee "$OUTPUT_DIR/build.log") 2>&1
 say() { printf '\n[%s] %s\n' "$(date -u +%FT%TZ)" "$*"; }
 fail() { say "ERROR: $*"; exit 1; }
 
-say "Moji Smart Display build started"
+say "XiaoZhi Smart Display build started"
 say "Source: $SOURCE_URL @ $SOURCE_TAG"
 say "Board: $BOARD / $BUILD_NAME"
+say "Display profile: $DISPLAY_PROFILE"
 say "Language: $LANGUAGE"
 say "Wake Word: $WAKE_WORD (Alexa)"
 
@@ -103,7 +110,7 @@ say "Collecting artifacts"
 find releases -maxdepth 1 -type f -name '*.zip' \
   -print -exec cp -f {} "$OUTPUT_DIR/firmware/" \; 2>/dev/null || true
 if [[ -f build/merged-binary.bin ]]; then
-  cp -f build/merged-binary.bin "$OUTPUT_DIR/firmware/moji-smart-display-merged.bin"
+  cp -f build/merged-binary.bin "$OUTPUT_DIR/firmware/${FIRMWARE_PREFIX}-merged.bin"
 fi
 if [[ -f sdkconfig ]]; then cp -f sdkconfig "$OUTPUT_DIR/firmware/sdkconfig"; fi
 if [[ -d build ]]; then
@@ -117,13 +124,14 @@ printf '%s\n' "$SOURCE_TAG" > "$OUTPUT_DIR/source-tag.txt"
 printf '%s\n' "$WAKE_WORD" > "$OUTPUT_DIR/wake-word.txt"
 printf '%s\n' "$LANGUAGE" > "$OUTPUT_DIR/language.txt"
 cat > "$OUTPUT_DIR/firmware-details.txt" <<DETAILS
-Project: Movecall Moji Smart Display
+Project: XiaoZhi Smart Display overlay
 Upstream: 78/xiaozhi-esp32 @ $SOURCE_TAG
 Board: $BOARD
+Display: $DISPLAY_PROFILE
 Build name: $BUILD_NAME
 Language: $LANGUAGE
 Wake Word: $WAKE_WORD
-Display pages: Analog (default), Digital, Lunar, Weather, Emotion Full
+Display pages: Analog, Digital, Lunar, Weather, Emotion; Assistant uses native XiaoZhi conversation UI.
 MCP tools: self.display.set_page, self.display.next_page, self.display.set_auto_rotate, self.display.set_weather, self.display.set_emotion, self.weather.set_city, self.weather.refresh, self.music.play_song, self.music.stop, self.radio.play, self.radio.stop, self.radio.list_stations, self.wellness.set_break, self.wellness.breathing, self.wellness.set_daily, self.reminder.manage, self.pomodoro.control
 Wellness audio: seven original OGG/Opus chimes generated and embedded at build time
 Wellness voice: optional Vietnamese OGG/Opus female voice clips when supplied in patch/sounds/vi-VN
