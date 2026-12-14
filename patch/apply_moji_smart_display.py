@@ -557,16 +557,16 @@ private:
         analog_date_pill_ = MakePill(
             analog_page_,
             is_landscape_ ? 86 : 0,
-            is_landscape_ ? -32 : 83,
-            is_landscape_ ? 128 : 180,
-            is_landscape_ ? 52 : 38,
+            is_landscape_ ? -32 : 72,
+            is_landscape_ ? 128 : 154,
+            is_landscape_ ? 52 : 36,
             is_landscape_ ? 14 : 13,
             lv_color_hex(0x111C31));
         analog_date_label_ = MakeLabel(
             analog_date_pill_,
             "T2 · --/--/----\nÂL --/--",
             0, 0,
-            is_landscape_ ? 120 : 172,
+            is_landscape_ ? 120 : 146,
             &moji_font_vi_14,
             lv_color_hex(0xE0F2FE));
 
@@ -679,11 +679,11 @@ private:
 
         // Weather summary at the top, large time in the center, date and lunar date below.
         digital_weather_label_ = MakeLabel(
-            digital_page_, "--°C · --", 24, -84, 156,
+            digital_page_, "--°C", 30, -84, 96,
             &moji_font_vi_14, lv_color_hex(0xE0F2FE));
-        digital_weather_icon_ = CreateWeatherIcon(digital_page_, -66, -84, 92);
+        digital_weather_icon_ = CreateWeatherIcon(digital_page_, -45, -84, 86);
         digital_weather_stats_label_ = MakeLabel(
-            digital_page_, "Ẩm --% · Gió -- km/h", 0, -59, 204,
+            digital_page_, "Ẩm --% · Gió -- km/h", 0, -59, 190,
             &moji_font_vi_14, lv_color_hex(0xCBD5E1));
 
         digital_time_label_ = MakeLabel(digital_page_, "--:--", -16, -4, 154,
@@ -692,7 +692,7 @@ private:
                                        &moji_font_vi_24, lv_color_hex(0x34D399));
 
         digital_date_label_ = MakeLabel(
-            digital_page_, "Thứ -- · --/--/----", 0, 48, 214,
+            digital_page_, "Thứ -- · --/--/----", 0, 48, 196,
             &moji_font_vi_14, lv_color_hex(0xE0F2FE));
         digital_lunar_label_ = MakeLabel(
             digital_page_, "ÂL --/-- · --", 0, 72, 194,
@@ -782,7 +782,7 @@ private:
             &moji_font_vi_32, lv_color_hex(0xFFFFFF));
         weather_date_label_ = MakeLabel(
             weather_page_, "Thứ -- · --/--/----\nÂL --/--", 0, -50,
-            is_landscape_ ? 270 : 206,
+            is_landscape_ ? 270 : 192,
             &moji_font_vi_14, lv_color_hex(0xE0F2FE));
 
         weather_divider_ = MakePill(weather_page_, 0, -22, is_landscape_ ? 250 : 174, 1, 0,
@@ -843,7 +843,7 @@ private:
             &moji_font_vi_18, lv_color_hex(0xFFFFFF));
         emotion_date_label_ = MakeLabel(
             emotion_page_, "Thứ -- · --/--/----\nÂL --/--", 0, -58,
-            is_landscape_ ? 270 : 204,
+            is_landscape_ ? 270 : 184,
             &moji_font_vi_14, lv_color_hex(0xE0F2FE));
 
         eye_left_ = MakePill(emotion_page_, -eye_dx, -4, 46, 56, 20, lv_color_hex(0x38BDF8));
@@ -1688,9 +1688,9 @@ private:
             pts[1].y = dial_cy + static_cast<int>(std::lround(std::sin(rad) * len));
         };
         // Shorter portrait hands leave the lower date complication legible.
-        set_hand(hour_points_, hour_angle, is_landscape_ ? 44.0 : 46.0, 9.0);
-        set_hand(minute_points_, minute_angle, is_landscape_ ? 66.0 : 54.0, 11.0);
-        set_hand(second_points_, second_angle, is_landscape_ ? 76.0 : 60.0, 14.0);
+        set_hand(hour_points_, hour_angle, is_landscape_ ? 44.0 : 42.0, 9.0);
+        set_hand(minute_points_, minute_angle, is_landscape_ ? 66.0 : 48.0, 11.0);
+        set_hand(second_points_, second_angle, is_landscape_ ? 76.0 : 50.0, 14.0);
         lv_line_set_points(hour_hand_, hour_points_, 2);
         lv_line_set_points(minute_hand_, minute_points_, 2);
         lv_line_set_points(second_hand_, second_points_, 2);
@@ -1730,8 +1730,8 @@ private:
             lv_label_set_text(weather_temp_label_, "--°C");
             std::string fallback = weather_city_ + " · Chưa có dữ liệu";
             lv_label_set_text(weather_detail_label_, fallback.c_str());
-            std::string dig_fallback = "--°C · " + weather_city_;
-            lv_label_set_text(digital_weather_label_, dig_fallback.c_str());
+            const char* dig_fallback = "--°C";
+            lv_label_set_text(digital_weather_label_, dig_fallback);
             lv_label_set_text(digital_weather_stats_label_, "Ẩm --% · Gió -- km/h");
             lv_label_set_text(weather_humidity_label_, "Ẩm --%");
             lv_label_set_text(weather_wind_label_, "Gió --");
@@ -1747,7 +1747,7 @@ private:
                       weather_city_.c_str(), weather_condition_.c_str());
         lv_label_set_text(weather_detail_label_, buf);
 
-        std::snprintf(buf, sizeof(buf), "%d°C · %s", weather_temperature_c_, weather_city_.c_str());
+        std::snprintf(buf, sizeof(buf), "%d°C", weather_temperature_c_);
         lv_label_set_text(digital_weather_label_, buf);
 
         std::snprintf(buf, sizeof(buf), "Ẩm %d%% · Gió %d km/h",
