@@ -10,12 +10,14 @@ Bản này giữ nguyên board driver, LCD GC9A01, audio ES8311, GPIO, partition
 
 - Digital Clock: giờ và ngày theo thời gian hệ thống; đặt timezone mặc định `ICT-7` khi môi trường chưa đặt `TZ`.
 - Analog Clock: mặt đồng hồ kim, cập nhật mỗi giây.
-- Weather Page: nhiệt độ, độ ẩm, gió và tình trạng thời tiết.
+- Dashboard Digital: đồng hồ lớn, thứ/ngày dương, ngày âm, biểu tượng thời tiết, nhiệt độ, độ ẩm và gió.
+- Weather Page: bố cục thời tiết hiện tại với biểu tượng, nhiệt độ nổi bật, mô tả, độ ẩm và tốc độ gió.
+- Analog Page: mặt đồng hồ kim; màu nền biểu thị ngày tốt/xấu, màu kim biểu thị giờ tốt/xấu.
 - Assistant Page: ẩn dashboard để trở về màn hình trợ lý gốc.
 - Page Manager: chuyển trang bằng MCP; tùy chọn tự chuyển trang 10–120 giây.
 - Giữ lớp trên cùng của XiaoZhi (Wi-Fi, trạng thái, hội thoại và cảnh báo pin) phía trên dashboard.
 
-**Lưu ý thời tiết:** firmware không tự gọi Internet/API thời tiết trong bản này. Backend/Home Assistant gửi số liệu vào Moji qua MCP tool `self.display.set_weather`.
+**Dữ liệu thời tiết:** `WeatherService` lấy thời tiết hiện tại từ OpenWeatherMap khi Wi-Fi đã kết nối và làm mới khoảng 30 phút/lần. Thành phố mặc định là Hồ Chí Minh; có thể đổi bằng `self.weather.set_city`. Backend/Home Assistant vẫn có thể chủ động gửi dữ liệu qua `self.display.set_weather`. Firmware hiện hiển thị nhiệt độ, mô tả thời tiết, độ ẩm và tốc độ gió; chưa có dự báo nhiều ngày.
 
 **Lưu ý đồng hồ:** thời gian lấy từ system clock của firmware. Cần bảo đảm thiết bị đồng bộ giờ qua mạng/NTP. Múi giờ mặc định là Việt Nam UTC+7 nếu chưa có `TZ` khác.
 
