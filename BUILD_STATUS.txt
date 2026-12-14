@@ -1,12 +1,16 @@
-Package: Movecall Moji Smart Display + Alexa Wake Word Docker Build Kit
+Package: XiaoZhi Smart Display (Movecall Moji + Quandong S3) Docker Build Kit
 Upstream: 78/xiaozhi-esp32 tag v2.6.0
-Board: movecall/moji-esp32s3 (ESP32-S3)
+Primary board: movecall/moji-esp32s3 (ESP32-S3, circular 240x240)
+Additional board: quandong/esp32-s3-spi-2.8 (ESP32-S3, ILI9341 landscape 320x240)
+Quandong build name: quandong-s3-dev; profile: .env.quandong
 Default Wake Word: wn9_alexa (phrase: Alexa)
 Language: vi-VN
 Docker base: espressif/idf:v6.0.2
 
 Overlay features:
 - Instantiate the board's circular CustomLcdDisplay instead of base SpiLcdDisplay.
+- Shared display overlay supports both Movecall Moji 240x240 circular LCD and Quandong/LCDWiki 2.8-inch ILI9341 SPI 320x240 landscape LCD; the board-specific panel/audio/GPIO initialization remains upstream.
+- Dedicated Quandong build profile: `.env.quandong` -> `BOARD=quandong/esp32-s3-spi-2.8`, `BUILD_NAME=quandong-s3-dev`. The shared patcher selects the `QuandongS3DevBoard` source and applies the same dashboard/Wellness/MCP layer.
 - Digital clock page (system time, Asia/Ho_Chi_Minh offset when TZ is unset).
 - Digital Dashboard: large clock, solar date/day, lunar date, weather condition icon, temperature, humidity and wind.
 - Weather Page: dedicated current-weather layout with prominent temperature, Vietnamese condition icon/description, humidity and wind stat chips.
