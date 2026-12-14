@@ -1,10 +1,30 @@
-# Movecall Moji Smart Display + Alexa Wake Word
+# XiaoZhi Smart Display – Movecall Moji & Quandong S3
 
-Bộ build Docker cho **Movecall Moji ESP32-S3**, dựa trên `78/xiaozhi-esp32` tag `v2.6.0`.
+Bộ build Docker cho hai board **Movecall Moji ESP32-S3** và **Quandong ESP32-S3 2.8-inch SPI**, dựa trên `78/xiaozhi-esp32` tag `v2.6.0`.
 
 ## 1. Phạm vi
 
-Bản này giữ nguyên board driver, LCD GC9A01, audio ES8311, GPIO, partition, audio pipeline, giao thức và OTA của upstream. Overlay chỉ thay lớp display Moji đang được khởi tạo từ `SpiLcdDisplay` sang lớp `CustomLcdDisplay` đã có trong board source, rồi mở rộng UI/MCP.
+## Board và cấu hình build
+
+| Board | Màn hình | Hướng hiển thị | Profile |
+|---|---|---|---|
+| Movecall Moji ESP32-S3 | GC9A01 tròn | 240×240 | `.env.moji` |
+| Quandong / LCDWiki ES3C28P–ES3N28P | ILI9341 SPI 2.8 inch | 320×240 ngang | `.env.quandong` |
+
+**Quandong S3:** build target upstream là `quandong/esp32-s3-spi-2.8`, tên build `quandong-s3-dev`. Firmware dùng đúng khởi tạo ILI9341, SPI, ES8311, I2S và GPIO của board Quandong. Firmware hiện chưa bật cảm ứng FT6336G; màn hình được dùng ở chế độ hiển thị và thao tác nút BOOT.
+
+Build riêng cho Quandong:
+
+```bash
+cp .env.quandong .env
+docker compose build --no-cache
+set -o pipefail
+docker compose run --rm moji-builder 2>&1 | tee build-quandong.log
+```
+
+Không dùng `.env.moji` khi build Quandong; biến `BOARD` phải là `quandong/esp32-s3-spi-2.8`.
+
+Overlay thay lớp display được board khởi tạo từ `SpiLcdDisplay` sang `CustomLcdDisplay`, sau đó bổ sung UI/MCP. Cấu hình panel, chân GPIO, codec/audio I2S, partition, giao thức và OTA được giữ theo board source upstream tương ứng; không dùng pinout GC9A01 của Moji cho Quandong.
 
 ### Moji Smart Display
 
