@@ -697,7 +697,7 @@ private:
                                            &moji_font_vi_14, lv_color_hex(0xE0F2FE));
         digital_weather_icon_ = CreateWeatherIcon(digital_page_, -58, 58, 112);
         digital_weather_stats_label_ = MakeLabel(
-            digital_page_, "Ẩm --% · Gió -- km/h", 0, 83, 180,
+            digital_page_, "Ẩm --% · Gió -- km/h", 0, 81, 172,
             &moji_font_vi_14, lv_color_hex(0xCBD5E1));
     }
 
@@ -787,17 +787,19 @@ private:
             &moji_font_vi_14, lv_color_hex(0xE0F2FE));
 
         weather_humidity_pill_ = MakePill(
-            weather_page_, is_landscape_ ? -66 : -47, is_landscape_ ? 82 : 78,
-            is_landscape_ ? 116 : 88, 25, 12, lv_color_hex(0x0E3A47));
+            weather_page_, is_landscape_ ? -66 : -41, is_landscape_ ? 82 : 72,
+            is_landscape_ ? 116 : 82, is_landscape_ ? 25 : 22,
+            is_landscape_ ? 12 : 11, lv_color_hex(0x0E3A47));
         weather_humidity_label_ = MakeLabel(
-            weather_humidity_pill_, "Ẩm --%", 0, 0, is_landscape_ ? 108 : 80,
+            weather_humidity_pill_, "Ẩm --%", 0, 0, is_landscape_ ? 108 : 76,
             &moji_font_vi_14, lv_color_hex(0xA7F3D0));
 
         weather_wind_pill_ = MakePill(
-            weather_page_, is_landscape_ ? 66 : 47, is_landscape_ ? 82 : 78,
-            is_landscape_ ? 116 : 88, 25, 12, lv_color_hex(0x0E3A47));
+            weather_page_, is_landscape_ ? 66 : 41, is_landscape_ ? 82 : 72,
+            is_landscape_ ? 116 : 82, is_landscape_ ? 25 : 22,
+            is_landscape_ ? 12 : 11, lv_color_hex(0x0E3A47));
         weather_wind_label_ = MakeLabel(
-            weather_wind_pill_, "Gió --", 0, 0, is_landscape_ ? 108 : 80,
+            weather_wind_pill_, "Gió --", 0, 0, is_landscape_ ? 108 : 76,
             &moji_font_vi_14, lv_color_hex(0xA7F3D0));
 
         weather_hd_pill_ = MakePill(
