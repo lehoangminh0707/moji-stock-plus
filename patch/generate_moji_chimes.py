@@ -74,7 +74,8 @@ def render_chime(events: list[tuple[float, float, float, float, float]]) -> list
         for index, sample in enumerate(note):
             output[offset + index] += sample
     peak = max((abs(sample) for sample in output), default=1.0)
-    scale = min(1.0, 0.82 / max(peak, 1e-9))
+    # Normalize each chime to a consistent but still gentle peak level.
+    scale = min(8.0, 0.72 / max(peak, 1e-9))
     return [max(-0.98, min(0.98, sample * scale)) for sample in output]
 
 
