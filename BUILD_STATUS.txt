@@ -13,6 +13,11 @@ Overlay features:
 - New installations default to the Digital dashboard; an existing saved page preference is preserved.
 - WeatherService fetches current conditions from OpenWeatherMap over Wi-Fi (30-minute refresh); backend can also push data through the display MCP tool. No multi-day forecast is implemented.
 - Analog clock page with LVGL line hands.
+- Circular UI mockup refresh for the 240x240 portrait display: Analog date card is moved into the lower dial segment with weekday + full solar date + lunar date; portrait hands are shortened to keep the date readable.
+- Digital page hierarchy: compact weather icon/temperature and humidity/wind summary above the large clock; full solar date and lunar/Can Chi line below.
+- Weather page and Emotion page now show weekday + full solar date (including year) and lunar date on two lines; weather details remain city, condition, temperature, humidity and wind.
+- All visible day/hour verdict badges remain hidden. Hoang Dao/Hac Dao is expressed through the existing teal/gray background and analog hand palette only.
+- Assistant mode continues to use XiaoZhi's native conversation/status UI; it is not replaced by a static "always listening" mock microphone graphic.
 - WeatherService retrieves current conditions from OpenWeatherMap over Wi-Fi every 30 minutes; MCP input can also push/override displayed weather data.
 - Assistant page and page manager.
 - MCP set_page, next_page, set_auto_rotate, set_weather, set_emotion.
