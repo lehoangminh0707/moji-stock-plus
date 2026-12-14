@@ -8,6 +8,10 @@ Docker base: espressif/idf:v6.0.2
 Overlay features:
 - Instantiate the board's circular CustomLcdDisplay instead of base SpiLcdDisplay.
 - Digital clock page (system time, Asia/Ho_Chi_Minh offset when TZ is unset).
+- Digital Dashboard: large clock, solar date/day, lunar date, weather condition icon, temperature, humidity and wind.
+- Weather Page: dedicated current-weather layout with prominent temperature, Vietnamese condition icon/description, humidity and wind stat chips.
+- New installations default to the Digital dashboard; an existing saved page preference is preserved.
+- WeatherService fetches current conditions from OpenWeatherMap over Wi-Fi (30-minute refresh); backend can also push data through the display MCP tool. No multi-day forecast is implemented.
 - Analog clock page with LVGL line hands.
 - Weather page populated by MCP input (no direct weather HTTP client).
 - Assistant page and page manager.
