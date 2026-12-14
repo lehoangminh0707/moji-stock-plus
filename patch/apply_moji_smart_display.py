@@ -551,7 +551,7 @@ private:
             lv_obj_add_flag(analog_cardinal_labels_[2], LV_OBJ_FLAG_HIDDEN);
         }
 
-        // Solar + Lunar date card (top complication on circular, right card on 320x240)
+        // Solar + Lunar date card (lower complication on circular, side card on 320x240).
         // The round 240x240 face reserves the lower dial segment for two date lines.
         // Landscape keeps its side complication layout.
         analog_date_pill_ = MakePill(
