@@ -173,7 +173,15 @@ from the server.
 On the Hermes/Qubes machine:
 
 1. Install Bun `>=1.1.0`.
-2. Configure a local store root, for example `~/brain-store`, in
+2. Install the official Hermes plugin and publish its bundled CLI before running
+   any `o2b` setup commands:
+
+   ```bash
+   hermes plugins install itechmeat/open-second-brain --enable
+   ~/.hermes/plugins/open-second-brain/scripts/o2b install-cli
+   ```
+
+3. Configure a local store root, for example `~/brain-store`, in
    `~/.config/open-second-brain/config.yaml`:
 
    ```yaml
@@ -188,10 +196,10 @@ On the Hermes/Qubes machine:
    `mkdir -p ~/ObsidianVault`; the Brain Store can still live separately at
    `~/brain-store`.
 
-3. Sync **only** the server's `shared/` partition into
+4. Sync **only** the server's `shared/` partition into
    `~/brain-store/shared/`. Wait until `shared/store.json` and its data have
    arrived. Do not sync the server's machine config or device-local state.
-4. On this trusted Hermes machine, add the private partition locally and bind
+5. On this trusted Hermes machine, add the private partition locally and bind
    this device to the existing store:
 
    ```bash
@@ -201,16 +209,14 @@ On the Hermes/Qubes machine:
    o2b doctor
    ```
 
-5. Install and enable the native Hermes plugin:
+6. Activate the memory provider and restart the gateway:
 
    ```bash
-   hermes plugins install itechmeat/open-second-brain --enable
-   ~/.hermes/plugins/open-second-brain/scripts/o2b install-cli
    hermes memory setup open-second-brain
    hermes gateway restart
    ```
 
-6. Verify:
+7. Verify:
 
    ```bash
    hermes memory status
