@@ -177,10 +177,16 @@ On the Hermes/Qubes machine:
    `~/.config/open-second-brain/config.yaml`:
 
    ```yaml
+   vault: ~/ObsidianVault
    store_root: ~/brain-store
    agent_name: hermes-qubes-agent
    timezone: Asia/Ho_Chi_Minh
    ```
+
+   The Hermes memory provider requires a configured vault. Use your existing
+   Obsidian-compatible vault, or create an empty one with
+   `mkdir -p ~/ObsidianVault`; the Brain Store can still live separately at
+   `~/brain-store`.
 
 3. Sync **only** the server's `shared/` partition into
    `~/brain-store/shared/`. Wait until `shared/store.json` and its data have
@@ -190,7 +196,7 @@ On the Hermes/Qubes machine:
 
    ```bash
    o2b store init --partitions shared,private
-   o2b init --agent-name hermes-qubes-agent --timezone Asia/Ho_Chi_Minh
+   o2b init --vault ~/ObsidianVault --agent-name hermes-qubes-agent --timezone Asia/Ho_Chi_Minh
    o2b store path
    o2b doctor
    ```
@@ -208,7 +214,7 @@ On the Hermes/Qubes machine:
 
    ```bash
    hermes memory status
-   hermes open-second-brain status
+   cd ~/.hermes/plugins/open-second-brain && o2b doctor --vault ~/ObsidianVault --repo .
    ```
 
 The official provider uses a local stdio bridge and advertises a curated
